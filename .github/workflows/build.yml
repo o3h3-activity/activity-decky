@@ -19,12 +19,12 @@ jobs:
       matrix:
         python-version: ["3.11", "3.14"]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
-          version: "0.13.9"
+          version: "0.13.13"
           python-version: ${{ matrix.python-version }}
           enable-cache: true
       - name: Lint Python
@@ -43,13 +43,13 @@ jobs:
     name: Frontend quality
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@v6.1.1
         with:
-          version: "12.21.0"
-      - uses: actions/setup-node@v7
+          version: "12.26.0"
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: "24"
           cache: pnpm
@@ -66,7 +66,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out plugin source
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -92,7 +92,7 @@ jobs:
         run: decky plugin build . --output-path out
 
       - name: Set up packaged smoke test
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.11"
 
@@ -121,6 +121,7 @@ jobs:
               rom.write_bytes(b"\0PBP" + b"B" * 1020)
               assert identities.compute([{"appId": 42, "path": str(rom)}]) == [{
                   "appId": 42,
+                  "mode": "serial",
                   "platform": "psp",
                   "game_identity_md5": "67c125036bf47ede8ce642c05f304fb0",
                   "rcheevos_id": 41,
@@ -135,7 +136,7 @@ jobs:
         run: python -m zipfile -e out/Activity.zip artifact
 
       - name: Upload installable package
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: Activity
           path: artifact/
@@ -150,7 +151,7 @@ jobs:
       contents: write
     steps:
       - name: Download installable package
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           name: Activity
           path: release
