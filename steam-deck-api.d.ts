@@ -93,7 +93,7 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** Identifies media from its hash and serial, enriching linked accounts' RA associations. */
+		/** Identifies media from its hash and serial, enriching linked accounts' RA associations, or from the reviewed MD5 of its exact standalone file. */
 		post: operations["recognize_game"];
 		delete?: never;
 		options?: never;
@@ -240,14 +240,41 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
+		get: operations["latest_retroachievements_achievement_sync"];
+		put?: never;
+		post: operations["sync_retroachievements_achievements"];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	"/api/v1/me/retroachievements/achievements/sync/{jobId}": {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations["read_retroachievements_achievement_sync"];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	"/api/v1/me/retroachievements/achievements/sync/{jobId}/resume": {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
 		get?: never;
 		put?: never;
-		/**
-		 * Synchronize the linked user's entire achievement library in one request.
-		 *     Provider pagination is followed internally. Each game is atomic; on failure,
-		 *     earlier game commits remain and repeating the request safely reconciles them.
-		 */
-		post: operations["sync_retroachievements_achievements"];
+		post: operations["resume_retroachievements_achievement_sync"];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -338,6 +365,56 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
 	schemas: {
+		/** @enum {string} */
+		AchievementSyncFailureCodeResponse:
+			| "provider_unavailable"
+			| "rate_limited"
+			| "invalid_response"
+			| "connection_changed"
+			| "connection_removed"
+			| "internal";
+		AchievementSyncLatestResponse: {
+			job: components["schemas"]["AchievementSyncStatusResponse"] | null;
+			/** Format: date-time */
+			lastSuccessfulSyncAt: string | null;
+		};
+		/** @enum {string} */
+		AchievementSyncStateResponse:
+			| "queued"
+			| "discovering"
+			| "syncing"
+			| "waiting_retry"
+			| "completed"
+			| "failed"
+			| "cancelled";
+		AchievementSyncStatusResponse: {
+			canResume: boolean;
+			/** Format: date-time */
+			completedAt: string | null;
+			/** Format: int32 */
+			completedGames: number;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: int32 */
+			currentGameId: number | null;
+			currentGameTitle: string | null;
+			failureCode:
+				| components["schemas"]["AchievementSyncFailureCodeResponse"]
+				| null;
+			jobId: string;
+			/** Format: date-time */
+			lastSuccessfulSyncAt: string | null;
+			/** Format: date-time */
+			nextAttemptAt: string | null;
+			state: components["schemas"]["AchievementSyncStateResponse"];
+			statusUrl: string;
+			/** Format: int64 */
+			syncedAchievements: number;
+			/** Format: int32 */
+			totalGames: number | null;
+			/** Format: date-time */
+			updatedAt: string;
+		};
 		ActivityAchievementResponse: {
 			author: components["schemas"]["CommentAuthorResponse"];
 			/** Format: date-time */
@@ -439,6 +516,22 @@ export interface components {
 			message: string;
 			traceId: string;
 		};
+		/**
+		 * @description The MD5 of every byte of one exact standalone file, offset zero through
+		 *     EOF. It is looked up in reviewed Catalog checksums without voting.
+		 */
+		FileGameRecognitionRequest: {
+			/**
+			 * @description Whole-file MD5: 32 lowercase hexadecimal digits.
+			 * @example f94bb9bb55f325d9af8a0fff80b9376d
+			 */
+			fileHash: string;
+			/**
+			 * @description Platform value used for an exact Catalog lookup; unknown values return 404.
+			 * @example nes-famicom
+			 */
+			platform: string;
+		};
 		FriendCodeResponse: {
 			friendCode: string;
 		};
@@ -535,26 +628,13 @@ export interface components {
 			title: string;
 		};
 		/**
-		 * @description A content hash the client computed with rcheevos and the serial it read
-		 *     from the same media.
+		 * @description Exactly one evidence mode: media evidence (`hash` with `serial`) or
+		 *     whole-file evidence (`fileHash`). Mixed, extra, missing or null fields are
+		 *     rejected; a miss is never retried in the other mode.
 		 */
-		RecognizeGameRequest: {
-			/**
-			 * @description rcheevos content hash: 32 lowercase hexadecimal digits.
-			 * @example 0123456789abcdef0123456789abcdef
-			 */
-			hash: string;
-			/**
-			 * @description Platform value used for an exact Catalog lookup; unknown values return 404.
-			 * @example playstation-2
-			 */
-			platform: string;
-			/**
-			 * @description Serial read from the media, for example `SLUS_203.12`.
-			 * @example SLUS_203.12
-			 */
-			serial: string;
-		};
+		RecognizeGameRequest:
+			| components["schemas"]["SerialGameRecognitionRequest"]
+			| components["schemas"]["FileGameRecognitionRequest"];
 		/** @description One playing session's duration for a concrete release version and UTC day. */
 		RecordPlaytimeSessionRequest: {
 			/** Format: date */
@@ -580,43 +660,27 @@ export interface components {
 				| components["schemas"]["RetroAchievementsCredentialResponse"]
 				| null;
 		};
-		/** @enum {string} */
-		SyncProgressStageResponse: "discovering" | "syncing";
-		SyncResponse: {
-			/** Format: int64 */
-			syncedAchievements: number;
-			syncedGameIds: number[];
-			/** Format: int32 */
-			total: number;
+		/**
+		 * @description A content hash the client computed with rcheevos and the serial it read
+		 *     from the same media.
+		 */
+		SerialGameRecognitionRequest: {
+			/**
+			 * @description rcheevos content hash: 32 lowercase hexadecimal digits.
+			 * @example 0123456789abcdef0123456789abcdef
+			 */
+			hash: string;
+			/**
+			 * @description Platform value used for an exact Catalog lookup; unknown values return 404.
+			 * @example playstation-2
+			 */
+			platform: string;
+			/**
+			 * @description Serial read from the media, for example `SLUS_203.12`.
+			 * @example SLUS_203.12
+			 */
+			serial: string;
 		};
-		SyncStreamEvent:
-			| {
-					/** Format: int32 */
-					completedGames: number;
-					/** Format: int32 */
-					currentGameId?: number | null;
-					currentGameTitle?: string | null;
-					stage: components["schemas"]["SyncProgressStageResponse"];
-					/** Format: int64 */
-					syncedAchievements: number;
-					/** Format: int32 */
-					totalGames?: number | null;
-					/** @enum {string} */
-					type: "progress";
-			  }
-			| {
-					/** Format: int64 */
-					syncedAchievements: number;
-					/** Format: int32 */
-					syncedGames: number;
-					/** @enum {string} */
-					type: "completed";
-			  }
-			| {
-					message: string;
-					/** @enum {string} */
-					type: "error";
-			  };
 		UpdateCommentRequest: {
 			body: string;
 			bodyFormat: components["schemas"]["CommentBodyFormatRequest"];
@@ -983,7 +1047,7 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description The serial-resolved game, refined only by a strict global majority for that same game; vote counts and state are not exposed */
+			/** @description The serial-resolved game, refined only by a strict global majority for that same game, or the single release version on the platform with the reviewed whole-file MD5; vote counts and state are not exposed */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -1009,7 +1073,7 @@ export interface operations {
 					"application/json": components["schemas"]["ErrorEnvelope"];
 				};
 			};
-			/** @description The serial is unresolved or ambiguous, or its target disappeared before the vote was stored */
+			/** @description The platform is unknown, the serial or file hash matches no or several release versions on it, or the serial's target disappeared before the vote was stored */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -1027,7 +1091,7 @@ export interface operations {
 					"application/json": components["schemas"]["ErrorEnvelope"];
 				};
 			};
-			/** @description The caller already claims four distinct hashes for the resolved release version; no vote was stored */
+			/** @description Serial evidence only: the caller already claims four distinct hashes for the resolved release version; no vote was stored */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -1052,7 +1116,7 @@ export interface operations {
 					"application/json": components["schemas"]["ErrorEnvelope"];
 				};
 			};
-			/** @description Invalid request fields, hash or serial, or an empty or oversized platform */
+			/** @description Mixed evidence modes, extra, missing or null fields, an invalid hash, file hash or serial, or an empty or oversized platform */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -1794,7 +1858,7 @@ export interface operations {
 			};
 		};
 	};
-	sync_retroachievements_achievements: {
+	latest_retroachievements_achievement_sync: {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -1808,8 +1872,235 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					"application/json": components["schemas"]["SyncResponse"];
-					"application/x-ndjson": components["schemas"]["SyncStreamEvent"];
+					"application/json": components["schemas"]["AchievementSyncLatestResponse"];
+				};
+			};
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorEnvelope"];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorEnvelope"];
+				};
+			};
+			/** @description Request timed out (INTERNAL error envelope) */
+			408: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorEnvelope"];
+				};
+			};
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorEnvelope"];
+				};
+			};
+			500: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorEnvelope"];
+				};
+			};
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorEnvelope"];
+				};
+			};
+		};
+	};
+	sync_retroachievements_achievements: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			202: {
+				headers: {
+					/** @description Owner-only job status URL */
+					Location?: string;
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["AchievementSyncStatusResponse"];
+				};
+			};
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorEnvelope"];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorEnvelope"];
+				};
+			};
+			/** @description Request timed out (INTERNAL error envelope) */
+			408: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorEnvelope"];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorEnvelope"];
+				};
+			};
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorEnvelope"];
+				};
+			};
+			500: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorEnvelope"];
+				};
+			};
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorEnvelope"];
+				};
+			};
+		};
+	};
+	read_retroachievements_achievement_sync: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				jobId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["AchievementSyncStatusResponse"];
+				};
+			};
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorEnvelope"];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorEnvelope"];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorEnvelope"];
+				};
+			};
+			/** @description Request timed out (INTERNAL error envelope) */
+			408: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorEnvelope"];
+				};
+			};
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorEnvelope"];
+				};
+			};
+			500: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorEnvelope"];
+				};
+			};
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["ErrorEnvelope"];
+				};
+			};
+		};
+	};
+	resume_retroachievements_achievement_sync: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				jobId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			202: {
+				headers: {
+					/** @description Owner-only job status URL */
+					Location?: string;
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["AchievementSyncStatusResponse"];
 				};
 			};
 			401: {
@@ -1879,8 +2170,6 @@ export interface operations {
 			};
 			503: {
 				headers: {
-					/** @description Optional bounded delay in seconds before retrying. */
-					"Retry-After"?: string;
 					[name: string]: unknown;
 				};
 				content: {
