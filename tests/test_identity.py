@@ -6,7 +6,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from backend_support import BackendTestCase, activity_main
+from backend_support import BackendTestCase, activity_main, decky
 
 from activity_backend.modules.achievements.adapters import http as ra_http
 from activity_backend.modules.identity.adapters.native import (
@@ -28,13 +28,13 @@ class GameIdentityBatchTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         blueprint.game_info.side_effect = [
             {
                 "platform": "ps2",
-                "identity_md5": "iso-md5",
+                "identity_md5": "a" * 32,
                 "retroachievements_platform_id": 21,
                 "serial": None,
             },
             {
                 "platform": "psp",
-                "identity_md5": "pbp-md5",
+                "identity_md5": "b" * 32,
                 "retroachievements_platform_id": 41,
                 "serial": "ULUS-12345",
             },
@@ -63,21 +63,21 @@ class GameIdentityBatchTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                 {
                     "appId": 1,
                     "platform": "ps2",
-                    "game_identity_md5": "iso-md5",
+                    "game_identity_md5": "a" * 32,
                     "rcheevos_id": 21,
                     "serial": None,
                 },
                 {
                     "appId": 2,
                     "platform": "psp",
-                    "game_identity_md5": "pbp-md5",
+                    "game_identity_md5": "b" * 32,
                     "rcheevos_id": 41,
                     "serial": "ULUS-12345",
                 },
                 {
                     "appId": 6,
                     "platform": "ps2",
-                    "game_identity_md5": "iso-md5",
+                    "game_identity_md5": "a" * 32,
                     "rcheevos_id": 21,
                     "serial": None,
                 },
@@ -95,7 +95,7 @@ class GameIdentityBatchTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         rom.write_bytes(b"disc")
         identity = {
             "platform": "ps1",
-            "identity_md5": "md5",
+            "identity_md5": "c" * 32,
             "retroachievements_platform_id": 12,
             "serial": "SLUS-12345",
         }
@@ -120,7 +120,7 @@ class GameIdentityBatchTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         rom.write_bytes(b"disc")
         identity = {
             "platform": "ps1",
-            "identity_md5": "md5",
+            "identity_md5": "c" * 32,
             "retroachievements_platform_id": 12,
             "serial": "SLUS-12345",
         }
@@ -170,7 +170,7 @@ class GameIdentityBatchTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         rom.write_bytes(b"disc")
         identity = {
             "platform": "ps1",
-            "identity_md5": "md5",
+            "identity_md5": "c" * 32,
             "retroachievements_platform_id": 12,
             "serial": "SLUS-12345",
         }
@@ -197,6 +197,58 @@ class GameIdentityBatchTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(first, second)
         load.return_value.game_info.assert_called_once_with(str(rom))
+
+    async def test_native_checksums_are_validated_and_normalized(self) -> None:
+        """Pass exact-file checksums through in lowercase; reject malformed ones."""
+        names = (
+            "cart.nes",
+            "cart.sfc",
+            "headerless.nes",
+            "bad-file.nes",
+            "bad-identity.sfc",
+            "null-file.nes",
+        )
+        for name in names:
+            (self.path / name).write_bytes(b"cartridge")
+        nes = {
+            "platform": "nes",
+            "identity_md5": "A" * 32,
+            "retroachievements_platform_id": 7,
+            "serial": None,
+        }
+        snes = {**nes, "platform": "snes", "retroachievements_platform_id": 3}
+        plugin = activity_main.Plugin()
+        with (
+            patch.object(GameAnatomyNativeOperations, "load") as load,
+            self.assertLogs(decky.logger, "ERROR") as logs,
+        ):
+            load.return_value.game_info.side_effect = [
+                {**nes, "file_md5": "B" * 32},
+                {**snes, "file_md5": "c" * 32},
+                nes,
+                {**nes, "file_md5": "not-an-md5"},
+                {**snes, "identity_md5": "abc"},
+                {**nes, "file_md5": None},
+            ]
+            results = await plugin.get_game_identities(
+                [
+                    {"appId": app_id, "path": str(self.path / name)}
+                    for app_id, name in enumerate(names)
+                ]
+            )
+
+        self.assertEqual(
+            [
+                (result["appId"], result["game_identity_md5"], result.get("file_md5"))
+                for result in results
+            ],
+            [
+                (0, "a" * 32, "b" * 32),
+                (1, "a" * 32, "c" * 32),
+                (2, "a" * 32, None),
+            ],
+        )
+        self.assertEqual(len(logs.records), 3)
 
     async def test_empty_batch_skips_native_import(self) -> None:
         """Do not load the extension when no input can reach it."""

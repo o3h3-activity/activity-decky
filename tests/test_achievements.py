@@ -76,7 +76,7 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         blueprint = MagicMock()
         blueprint.game_info.return_value = {
             "platform": "ps1",
-            "identity_md5": "abc",
+            "identity_md5": "a" * 32,
             "retroachievements_platform_id": 12,
             "serial": None,
         }
@@ -166,7 +166,7 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         blueprint = MagicMock()
         blueprint.game_info.return_value = {
             "platform": "ps1",
-            "identity_md5": "abc",
+            "identity_md5": "a" * 32,
             "retroachievements_platform_id": 12,
             "serial": None,
         }
@@ -212,7 +212,7 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             _ = release_identity.wait(timeout=5)
             return {
                 "platform": "ps1",
-                "identity_md5": "abc",
+                "identity_md5": "a" * 32,
                 "retroachievements_platform_id": 12,
                 "serial": None,
             }
@@ -249,7 +249,7 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         blueprint = MagicMock()
         blueprint.game_info.return_value = {
             "platform": "ps1",
-            "identity_md5": "abc",
+            "identity_md5": "a" * 32,
             "retroachievements_platform_id": 12,
             "serial": None,
         }

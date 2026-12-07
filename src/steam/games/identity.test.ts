@@ -115,6 +115,20 @@ describe("Identity.locate", () => {
 		await expect(new Identity().locate(SHORTCUT_ID)).resolves.toBe(ICO_PATH);
 	});
 
+	it.each(["Mario.nes", "Metroid.SFC", "Zelda.smc"])(
+		"finds a cartridge ROM named %s in an emulator shortcut",
+		async (name) => {
+			stubShortcut(async () => ({
+				...RETROARCH_SHORTCUT,
+				strShortcutLaunchOptions: `run org.libretro.RetroArch --rom="/roms/${name}"`,
+			}));
+
+			await expect(new Identity().locate(SHORTCUT_ID)).resolves.toBe(
+				`/roms/${name}`,
+			);
+		},
+	);
+
 	it("finds no ROM in a shortcut that launches none", async () => {
 		stubShortcut(async () => BROWSER_SHORTCUT);
 

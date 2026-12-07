@@ -7,8 +7,10 @@ export type GameIdentityRequest = { appId: number; path: string };
 
 export type GameIdentityResult = {
 	appId: number;
+	/** Exact standalone file checksum for Activity; not the RetroAchievements hash. */
+	file_md5?: string;
 	game_identity_md5: string;
-	platform: "ps1" | "ps2" | "psp";
+	platform: "nes" | "ps1" | "ps2" | "psp" | "snes";
 	/** RetroAchievements console ID, not the game's ID. */
 	rcheevos_id: number;
 	serial: null | string;

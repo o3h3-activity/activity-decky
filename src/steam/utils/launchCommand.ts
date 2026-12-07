@@ -9,10 +9,16 @@ const WINE_ROOT_DRIVE = /^[Zz]:[/\\]/u;
 /** ROM file extensions supported by the native identity and achievements APIs. */
 export const SUPPORTED_ROM_EXTENSIONS: ReadonlySet<string> = new Set([
 	".bin",
+	".bs",
 	".cue",
+	".fig",
 	".iso",
 	".mdf",
+	".nes",
 	".pbp",
+	".sfc",
+	".smc",
+	".swc",
 ]);
 
 /** `--flag=value` / `-f=value` / `ENV_VAR=value`: the value may be a path. */

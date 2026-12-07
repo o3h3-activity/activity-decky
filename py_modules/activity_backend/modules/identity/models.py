@@ -3,10 +3,26 @@
 from dataclasses import dataclass
 from os import stat_result
 from pathlib import Path
-from typing import TypeAlias, TypedDict, cast
+from typing import NotRequired, TypeAlias, TypedDict, cast
 
-SUPPORTED_ROM_SUFFIXES = frozenset({".bin", ".cue", ".iso", ".mdf", ".pbp"})
-SUPPORTED_PLATFORMS = frozenset({"ps1", "ps2", "psp"})
+from activity_backend.identifiers import Platform, is_md5, is_platform
+
+SUPPORTED_ROM_SUFFIXES = frozenset(
+    {
+        ".bin",
+        ".bs",
+        ".cue",
+        ".fig",
+        ".iso",
+        ".mdf",
+        ".nes",
+        ".pbp",
+        ".sfc",
+        ".smc",
+        ".swc",
+    }
+)
+
 
 FileMetadataKey: TypeAlias = tuple[str, int, int]
 
@@ -14,10 +30,11 @@ FileMetadataKey: TypeAlias = tuple[str, int, int]
 class GameIdentity(TypedDict):
     """Validated identity fields used by the plugin and Activity API."""
 
-    platform: str
+    platform: Platform
     game_identity_md5: str
     rcheevos_id: int
     serial: str | None
+    file_md5: NotRequired[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,25 +62,33 @@ def identity_cache_key(path: Path, file_stat: stat_result) -> FileMetadataKey:
 
 
 def validated_identity(info: object) -> GameIdentity | None:
-    """Convert an untrusted game-anatomy result into a supported plugin identity."""
+    """Convert an untrusted game-anatomy result into a supported plugin identity.
+
+    A malformed checksum means a broken or mismatched extension build, so the
+    whole identity is rejected rather than silently losing catalog evidence.
+    """
     if not isinstance(info, dict):
         return None
     fields = cast("dict[object, object]", info)
     platform = fields.get("platform")
     game_identity_md5 = fields.get("identity_md5")
+    file_md5 = fields.get("file_md5")
     rcheevos_id = fields.get("retroachievements_platform_id")
     serial = fields.get("serial")
     if (
-        not isinstance(platform, str)
-        or platform not in SUPPORTED_PLATFORMS
-        or not isinstance(game_identity_md5, str)
+        not is_platform(platform)
+        or not is_md5(game_identity_md5)
+        or ("file_md5" in fields and not is_md5(file_md5))
         or type(rcheevos_id) is not int
         or (serial is not None and not isinstance(serial, str))
     ):
         return None
-    return {
+    identity: GameIdentity = {
         "platform": platform,
-        "game_identity_md5": game_identity_md5,
+        "game_identity_md5": game_identity_md5.lower(),
         "rcheevos_id": rcheevos_id,
         "serial": serial,
     }
+    if is_md5(file_md5):
+        identity["file_md5"] = file_md5.lower()
+    return identity
