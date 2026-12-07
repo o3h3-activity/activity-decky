@@ -78,10 +78,7 @@ export class SteamFriendsGameplayPatcher {
 	}: SteamFriendsGameplayPatcherDependencies) {
 		this.games = games;
 		this.virtualFriendPatcher = virtualFriendPatcher;
-		this.scope.installGuarded(
-			() => this.installPatches(),
-			"[FriendsGameplay] Failed to install patches",
-		);
+		this.scope.installGuarded(() => this.installPatches());
 	}
 
 	private async installPatches(): Promise<void> {

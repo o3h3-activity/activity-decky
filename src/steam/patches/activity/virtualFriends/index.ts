@@ -40,10 +40,7 @@ export class VirtualFriendPatcher {
 			this.friendsBySteamId.clear();
 		});
 
-		this.scope.installGuarded(
-			() => this.installPatches(),
-			"[ActivityFriends] Failed to install patches",
-		);
+		this.scope.installGuarded(() => this.installPatches());
 	}
 
 	public get isInstalled(): boolean {

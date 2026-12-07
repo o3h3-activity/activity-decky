@@ -28,10 +28,7 @@ export class ShortcutAppInfoPatch {
 	private readonly scope = new LifetimeScope("ShortcutAppInfo");
 
 	constructor(private readonly games: Games) {
-		this.scope.installGuarded(
-			() => this.installPatches(),
-			"[ShortcutAppInfo] Failed to install patch",
-		);
+		this.scope.installGuarded(() => this.installPatches());
 	}
 
 	unMount(): void {

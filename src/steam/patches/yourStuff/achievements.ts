@@ -127,10 +127,7 @@ export class SteamYourStuffAchievementsPatcher {
 			this.clearNativeAchievementQueries();
 		});
 
-		this.scope.installGuarded(
-			() => this.installPatches(),
-			"[Achievements] Failed to install patches",
-		);
+		this.scope.installGuarded(() => this.installPatches());
 	}
 
 	private async installPatches(): Promise<void> {

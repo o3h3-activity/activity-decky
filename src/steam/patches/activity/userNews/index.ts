@@ -115,10 +115,7 @@ export class SteamUserNewsPatcher {
 			new UserStatusUserNewsEventHandler(userStatus),
 		];
 
-		this.scope.installGuarded(
-			() => this.installPatches(),
-			"[UserNews] Failed to install patches",
-		);
+		this.scope.installGuarded(() => this.installPatches());
 	}
 
 	private async installPatches(): Promise<void> {

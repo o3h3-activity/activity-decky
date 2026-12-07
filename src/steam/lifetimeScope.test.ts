@@ -1,3 +1,4 @@
+import { STEAM_PATCH_INSTALL_FAILED } from "@stores/steamIntegration";
 import logger from "@utils/logger";
 import { describe, expect, it, vi } from "vitest";
 import { LifetimeScope } from "./lifetimeScope";
@@ -18,7 +19,7 @@ describe("LifetimeScope.installGuarded", () => {
 			scope.addDisposer(() => {
 				state = "native";
 			});
-		}, "installation failed");
+		});
 
 		await Promise.resolve();
 
@@ -29,27 +30,28 @@ describe("LifetimeScope.installGuarded", () => {
 		expect(state).toBe("native");
 	});
 
-	it("logs a live rejection before rolling back a partial installation", async () => {
+	it("reports a live rejection before rolling back a partial installation", async () => {
 		const scope = new LifetimeScope("test");
 		const error = new Error("installation failed");
+		const message = `[test] ${STEAM_PATCH_INSTALL_FAILED.detail}`;
 		let state = "native";
 
 		vi.mocked(logger.error).mockClear();
 		scope.installGuarded(async () => {
 			state = "patched";
 			scope.addDisposer(() => {
-				expect(logger.error).toHaveBeenCalledWith("patch failed", error);
+				expect(logger.error).toHaveBeenCalledWith(message, error);
 				state = "native";
 			});
 
 			throw error;
-		}, "patch failed");
+		});
 
 		await Promise.resolve();
 
 		expect(scope.signal.reason).toBeInstanceOf(DOMException);
 		expect(state).toBe("native");
-		expect(logger.error).toHaveBeenCalledExactlyOnceWith("patch failed", error);
+		expect(logger.error).toHaveBeenCalledExactlyOnceWith(message, error);
 	});
 
 	it("ignores a rejection when the lifetime ends before the catch runs", async () => {
@@ -57,10 +59,7 @@ describe("LifetimeScope.installGuarded", () => {
 		const unMount = vi.spyOn(scope, "unMount");
 
 		vi.mocked(logger.error).mockClear();
-		scope.installGuarded(
-			() => Promise.reject(new Error("late failure")),
-			"patch failed",
-		);
+		scope.installGuarded(() => Promise.reject(new Error("late failure")));
 
 		scope.unMount();
 		await Promise.resolve();

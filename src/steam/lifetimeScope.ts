@@ -1,7 +1,19 @@
 import type { Patch } from "@decky/ui";
+import {
+	createSteamIntegrationReporter,
+	STEAM_PATCH_INSTALL_FAILED,
+	type SteamIntegrationId,
+	type SteamIntegrationStatus,
+} from "@stores/steamIntegration";
 import logger from "@utils/logger";
 
 type Disposer = () => void;
+
+/** Reports a status; unavailable and degraded ones are also logged, with `cause` if given. */
+export type IntegrationReporter = (
+	status: SteamIntegrationStatus,
+	cause?: unknown,
+) => void;
 
 /**
  * One owner's lifetime: an abort signal plus LIFO cleanup.
@@ -10,21 +22,57 @@ type Disposer = () => void;
 export class LifetimeScope {
 	private readonly disposers: Disposer[] = [];
 	private readonly lifetime = new AbortController();
+	/** Reports the integration this owner installs; without one, problems are only logged. */
+	readonly reportInstallation: IntegrationReporter;
 
-	constructor(private readonly owner: string) {}
+	constructor(
+		private readonly owner: string,
+		integration?: SteamIntegrationId,
+	) {
+		this.reportInstallation = this.reporter(integration);
+	}
 
 	get signal(): AbortSignal {
 		return this.lifetime.signal;
 	}
 
-	/** Starts installation; live failures log and unmount, ended lifetimes stay silent. */
-	installGuarded(install: () => Promise<void>, failureMessage: string): void {
+	/** Reports until this lifetime ends; a status equal to the last one is dropped. */
+	reporter(integration?: SteamIntegrationId): IntegrationReporter {
+		const publish = integration && createSteamIntegrationReporter(integration);
+		let last: SteamIntegrationStatus | undefined;
+
+		return (status, cause) => {
+			if (
+				this.signal.aborted ||
+				(last?.state === status.state && last.detail === status.detail)
+			) {
+				return;
+			}
+
+			last = status;
+
+			if (status.state === "unavailable" || status.state === "degraded") {
+				const message = `[${this.owner}] ${status.detail}`;
+
+				if (cause === undefined) {
+					logger.error(message);
+				} else {
+					logger.error(message, cause);
+				}
+			}
+
+			publish?.(status);
+		};
+	}
+
+	/** Starts installation; a live failure is reported and unmounts, an ended lifetime stays silent. */
+	installGuarded(install: () => Promise<void>): void {
 		void install().catch((error: unknown) => {
 			if (this.signal.aborted) {
 				return;
 			}
 
-			logger.error(failureMessage, error);
+			this.reportInstallation(STEAM_PATCH_INSTALL_FAILED, error);
 			this.unMount();
 		});
 	}

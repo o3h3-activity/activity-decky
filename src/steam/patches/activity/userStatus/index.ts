@@ -147,10 +147,7 @@ export class UserStatusPatcher {
 
 	constructor(private readonly games: Games) {
 		this.scope.addDisposer(() => this.registry.clear());
-		this.scope.installGuarded(
-			() => this.installPatches(),
-			"[UserStatus] Failed to install patches",
-		);
+		this.scope.installGuarded(() => this.installPatches());
 	}
 
 	public get isInstalled(): boolean {
