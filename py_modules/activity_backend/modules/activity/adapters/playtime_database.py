@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -130,7 +130,6 @@ class PlaytimeDatabase:
                 timeout=5,
                 isolation_level=None,
             )
-            connection.execute("PRAGMA journal_mode = WAL").close()
             self._configure(connection)
             self._secure_sidecars()
             self._validate_schema(connection)
@@ -180,9 +179,11 @@ class PlaytimeDatabase:
                 isolation_level=None,
             )
             try:
-                connection.execute("PRAGMA journal_mode = DELETE").close()
                 self._configure(connection)
                 self._create_schema(connection)
+                # Commit the schema to the main file before enabling WAL.
+                # The published database must not depend on temporary sidecars.
+                connection.execute("PRAGMA journal_mode = WAL").close()
             finally:
                 connection.close()
                 connection = None
@@ -257,5 +258,6 @@ class PlaytimeDatabase:
         os.chmod(self._path, 0o600)
         for suffix in ("-journal", "-wal", "-shm"):
             sidecar = self._path.with_name(self._path.name + suffix)
-            if sidecar.exists():
+            # A concurrent SQLite connection can remove an optional sidecar.
+            with suppress(FileNotFoundError):
                 os.chmod(sidecar, 0o600)

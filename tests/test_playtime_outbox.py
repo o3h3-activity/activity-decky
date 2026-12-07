@@ -2,7 +2,8 @@
 
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from contextlib import closing
+from threading import Barrier, Event
 from unittest.mock import patch
 
 from backend_support import BackendTestCase
@@ -224,10 +225,28 @@ class SQLitePlaytimeOutboxTests(BackendTestCase):
             [{"appId": 42, "startedAt": 0, "endedAt": 1_000}],
         )
 
+    def test_rollback_mode_outbox_remains_readable_during_another_read(self) -> None:
+        """Read an existing outbox without trying to upgrade its journal mode."""
+        outbox = SQLitePlaytimeOutbox(self.outbox_path)
+        self.assertTrue(outbox.enqueue(STEAM_ID, 42, 0, 1_000))
+
+        with closing(sqlite3.connect(self.outbox_path)) as reader:
+            reader.execute("PRAGMA journal_mode = DELETE").close()
+            reader.execute("BEGIN").close()
+            count = reader.execute("SELECT count(*) FROM intervals").fetchone()
+            self.assertEqual(count, (1,))
+            reopened = SQLitePlaytimeOutbox(self.outbox_path)
+            self.assertEqual(
+                reopened.pending(STEAM_ID),
+                [{"appId": 42, "startedAt": 0, "endedAt": 1_000}],
+            )
+
     def test_simultaneous_first_use_preserves_both_intervals(self) -> None:
         """Keep simultaneous first inserts from losing either interval."""
         checked_for_existing = Barrier(2, timeout=5)
         ready_to_publish = Barrier(2, timeout=5)
+        published = Event()
+        ready_to_open = Barrier(3, timeout=5)
         original_path_exists = playtime_database.PlaytimeDatabase._path_exists
         original_link = playtime_database.os.link
 
@@ -240,7 +259,11 @@ class SQLitePlaytimeOutboxTests(BackendTestCase):
 
         def synchronized_link(source: str, destination: str) -> None:
             ready_to_publish.wait()
-            original_link(source, destination)
+            try:
+                original_link(source, destination)
+                published.set()
+            finally:
+                ready_to_open.wait()
 
         def enqueue(started_at: int) -> bool:
             return SQLitePlaytimeOutbox(self.outbox_path).enqueue(
@@ -263,7 +286,15 @@ class SQLitePlaytimeOutboxTests(BackendTestCase):
             ),
             ThreadPoolExecutor(max_workers=2) as executor,
         ):
-            inserted = list(executor.map(enqueue, (0, 1_000)))
+            inserts = [executor.submit(enqueue, start) for start in (0, 1_000)]
+            self.assertTrue(published.wait(timeout=5))
+            with closing(sqlite3.connect(self.outbox_path)) as reader:
+                # A reader can start as soon as the final path becomes visible.
+                reader.execute("BEGIN").close()
+                count = reader.execute("SELECT count(*) FROM intervals").fetchone()
+                self.assertEqual(count, (0,))
+                ready_to_open.wait()
+                inserted = [insert.result() for insert in inserts]
 
         self.assertEqual(inserted, [True, True])
         recreated = SQLitePlaytimeOutbox(self.outbox_path)
