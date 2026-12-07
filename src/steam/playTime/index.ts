@@ -109,7 +109,7 @@ export class PlayTime {
 		try {
 			const game = await this.games.get(interval.appId);
 
-			if (!this.isCurrent(generation) || !game?.disc) {
+			if (!this.isCurrent(generation) || !game?.rom) {
 				return;
 			}
 

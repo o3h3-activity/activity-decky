@@ -1,11 +1,11 @@
-import { gameAnatomyHandshake } from "@api/discIdentity";
+import { gameAnatomyHandshake } from "@api/gameIdentity";
 import { getIsDebugEnabled } from "@api/settings";
 import type { Events } from "@events";
 import { registerPages } from "@pages";
 import { Steam } from "@steam";
 import { LifetimeScope } from "@steam/lifetimeScope";
 import { mountActivityAccount } from "@stores/account";
-import { discDetectionStore } from "@stores/discDetection";
+import { gameDetectionStore } from "@stores/gameDetection";
 import { mountPlayTimeSync } from "@stores/playTimeSync";
 import { injectTailwind } from "@ui/tailwind";
 import { showErrorToast } from "@ui/toasts";
@@ -72,9 +72,9 @@ export class Plugin {
 		}
 
 		if (connected) {
-			discDetectionStore.status.set("available");
+			gameDetectionStore.status.set("available");
 		} else {
-			discDetectionStore.status.set("unavailable");
+			gameDetectionStore.status.set("unavailable");
 		}
 
 		if (connected) {

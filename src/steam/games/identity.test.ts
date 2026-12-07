@@ -1,7 +1,7 @@
 import type {
 	GameIdentityRequest,
 	GameIdentityResult,
-} from "@api/discIdentity";
+} from "@api/gameIdentity";
 import type { AppDetails } from "@decky/ui/dist/globals/steam-client/App";
 import { TimeoutError } from "es-toolkit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock(
-	import("@api/discIdentity"),
+	import("@api/gameIdentity"),
 	() => ({ getGameIdentities: mocks.identities }) as never,
 );
 
@@ -77,7 +77,7 @@ function stubShortcut(request: RequestAppDetails): void {
 
 beforeEach(() => {
 	mocks.identities.mockReset();
-	// Like the backend, only identifiable discs (Ico's) are returned; other paths are omitted.
+	// Like the backend, only identifiable ROMs (Ico's) are returned; other paths are omitted.
 	mocks.identities.mockImplementation(async (games) =>
 		games.flatMap(({ appId, path }) =>
 			path === ICO_PATH
@@ -159,16 +159,16 @@ describe("Identity.locate", () => {
 });
 
 describe("Identity.identify", () => {
-	it("attaches the disc the backend identifies and leaves the others unidentified", async () => {
+	it("attaches the ROM identity the backend returns and leaves the others unidentified", async () => {
 		const [ico, finalFantasy] = await new Identity().identify([
 			Game.launching(SHORTCUT_ID, ICO_PATH),
 			Game.launching(OTHER_SHORTCUT_ID, FINAL_FANTASY_PATH),
 		]);
 
-		expect(ico.disc?.md5).toBe(ICO_MD5);
-		expect(ico.disc?.serial).toBe("SCUS-97113");
+		expect(ico.rom?.md5).toBe(ICO_MD5);
+		expect(ico.rom?.serial).toBe("SCUS-97113");
 		expect(finalFantasy.romPath).toBe(FINAL_FANTASY_PATH);
-		expect(finalFantasy.disc).toBeUndefined();
+		expect(finalFantasy.rom).toBeUndefined();
 	});
 
 	it("rejects when the backend cannot be reached, so callers can ask again", async () => {

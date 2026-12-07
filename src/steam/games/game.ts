@@ -2,16 +2,16 @@ import type { GameRecognitionResult } from "@api/catalog";
 import type {
 	GameIdentityRequest,
 	GameIdentityResult,
-} from "@api/discIdentity";
+} from "@api/gameIdentity";
 import { isNil } from "es-toolkit";
 
-export class DiscIdentity {
+export class RomIdentity {
 	private constructor(
 		private readonly result: Readonly<Omit<GameIdentityResult, "appId">>,
 	) {}
 
-	static fromResult({ appId: _, ...result }: GameIdentityResult): DiscIdentity {
-		return new DiscIdentity(result);
+	static fromResult({ appId: _, ...result }: GameIdentityResult): RomIdentity {
+		return new RomIdentity(result);
 	}
 
 	/** Disc fingerprint; also the hash RetroAchievements resolves its game id from. */
@@ -76,7 +76,7 @@ export class Game {
 		readonly appId: number,
 		readonly romPath: string,
 		/** Absent when the backend cannot identify the ROM. */
-		readonly disc: DiscIdentity | undefined,
+		readonly rom: RomIdentity | undefined,
 		private readonly catalog: CatalogState,
 	) {}
 
@@ -89,17 +89,17 @@ export class Game {
 	}
 
 	get awaitsRecognition(): boolean {
-		return !isNil(this.disc) && this.catalog === "unasked";
+		return !isNil(this.rom) && this.catalog === "unasked";
 	}
 
-	identifiedAs(disc: DiscIdentity): Game {
-		return new Game(this.appId, this.romPath, disc, "unasked");
+	identifiedAs(rom: RomIdentity): Game {
+		return new Game(this.appId, this.romPath, rom, "unasked");
 	}
 
 	/** Applies the catalog's answer for this disc; without one the game still awaits recognition. */
 	answeredBy(answers: readonly GameRecognitionResult[]): Game {
 		const answer = answers.find(
-			({ gameIdentityMd5 }) => gameIdentityMd5 === this.disc?.md5,
+			({ gameIdentityMd5 }) => gameIdentityMd5 === this.rom?.md5,
 		);
 
 		if (isNil(answer)) {
@@ -108,7 +108,7 @@ export class Game {
 
 		const catalog = GameRelease.fromAnswer(answer) ?? "unlisted";
 
-		return new Game(this.appId, this.romPath, this.disc, catalog);
+		return new Game(this.appId, this.romPath, this.rom, catalog);
 	}
 
 	toIdentityRequest(): GameIdentityRequest {

@@ -13,7 +13,7 @@ import { Identity } from "./identity";
 
 /**
  * Only definitive answers are kept: a shortcut Steam or the backend failed to answer for is asked
- * about again at its next lookup, and so is a disc Activity's catalog could not answer for yet.
+ * about again at its next lookup, and so is a ROM Activity's catalog could not answer for yet.
  * Edited shortcuts keep their first answer until the next login. Lookups never reject.
  */
 export class Games implements SessionResource {
@@ -60,7 +60,7 @@ export class Games implements SessionResource {
 			void this.load([appId]);
 		}
 
-		return !isNil(game?.disc);
+		return !isNil(game?.rom);
 	}
 
 	async get(appId: number): Promise<Game | undefined> {
@@ -197,7 +197,7 @@ export class Games implements SessionResource {
 		);
 
 		const identified = [...this.games.values()].filter(
-			(game) => !isNil(game.disc),
+			(game) => !isNil(game.rom),
 		);
 		const batches = chunk(identified, RECOGNITION_BATCH_SIZE);
 		let progress: GameSyncProgress = {
@@ -212,7 +212,7 @@ export class Games implements SessionResource {
 
 		for (const batch of batches) {
 			const answers = await recognizeGameBatch(
-				batch.flatMap((game) => game.disc?.toResult(game.appId) ?? []),
+				batch.flatMap((game) => game.rom?.toResult(game.appId) ?? []),
 			);
 
 			this.scope.signal.throwIfAborted();
@@ -274,14 +274,14 @@ export class Games implements SessionResource {
 	}
 
 	private async recognise(game: Game): Promise<Game> {
-		const { disc } = game;
+		const { rom } = game;
 
-		if (isNil(disc)) {
+		if (isNil(rom)) {
 			return game;
 		}
 
 		try {
-			const answers = await recognizeGames([disc.toResult(game.appId)]);
+			const answers = await recognizeGames([rom.toResult(game.appId)]);
 
 			if (this.scope.signal.aborted) {
 				return game;

@@ -3,7 +3,7 @@ import {
 	type GameRecognitionResult,
 	RECOGNITION_BATCH_SIZE,
 } from "@api/catalog";
-import type { GameIdentityResult } from "@api/discIdentity";
+import type { GameIdentityResult } from "@api/gameIdentity";
 import type { GameSyncListener } from "@stores/gameSync";
 import { sum } from "es-toolkit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -30,7 +30,7 @@ vi.mock(
 );
 
 // Games receives a FakeIdentity; the real Identity module's RPC import only has to resolve.
-vi.mock(import("@api/discIdentity"), () => ({}) as never);
+vi.mock(import("@api/gameIdentity"), () => ({}) as never);
 
 vi.mock(
 	import("@utils/logger"),
@@ -44,7 +44,7 @@ vi.mock(
 		}) as never,
 );
 
-import { DiscIdentity } from "./game";
+import { RomIdentity } from "./game";
 import { Identity } from "./identity";
 import { Games } from "./index";
 
@@ -60,7 +60,7 @@ const FINAL_FANTASY_PATH =
 	"/run/media/mmcblk0p1/Emulation/roms/psx/Final Fantasy VII (Disc 1).cue";
 const ICO_MD5 = "0123456789abcdef0123456789abcdef";
 
-const ICO_DISC = DiscIdentity.fromResult({
+const ICO_ROM = RomIdentity.fromResult({
 	appId: ICO_ID,
 	game_identity_md5: ICO_MD5,
 	platform: "ps2",
@@ -77,16 +77,15 @@ const ICO_RELEASE: CatalogAnswer = {
 class FakeIdentity extends Identity {
 	shortcuts: readonly number[] | undefined = SHORTCUTS;
 
-	override readonly locate = vi.fn<Identity["locate"]>(
-		async (appId) => FakeIdentity.ROMS.get(appId),
+	override readonly locate = vi.fn<Identity["locate"]>(async (appId) =>
+		FakeIdentity.ROMS.get(appId),
 	);
 
-	/** Only Ico's disc is identifiable, like an unsupported or unreadable image. */
-	override readonly identify = vi.fn<Identity["identify"]>(
-		async (games) =>
-			games.map((game) =>
-				game.romPath === ICO_PATH ? game.identifiedAs(ICO_DISC) : game,
-			),
+	/** Only Ico's ROM is identifiable, like an unsupported or unreadable image. */
+	override readonly identify = vi.fn<Identity["identify"]>(async (games) =>
+		games.map((game) =>
+			game.romPath === ICO_PATH ? game.identifiedAs(ICO_ROM) : game,
+		),
 	);
 
 	private static readonly ROMS = new Map([
@@ -130,7 +129,7 @@ beforeEach(() => {
 });
 
 describe("Games.isSupported", () => {
-	it("allows only app IDs with a backend disc identity, without requiring a catalog release", async () => {
+	it("allows only app IDs with a backend ROM identity, without requiring a catalog release", async () => {
 		const games = new Games(identity);
 
 		await games.mount();
@@ -165,19 +164,19 @@ describe("Games.isSupported", () => {
 });
 
 describe("Games.get", () => {
-	it("returns the ROM game a shortcut launches, with its disc", async () => {
+	it("returns the ROM game a shortcut launches, with its identity", async () => {
 		const game = await new Games(identity).get(ICO_ID);
 
 		expect(game?.appId).toBe(ICO_ID);
 		expect(game?.romPath).toBe(ICO_PATH);
-		expect(game?.disc?.md5).toBe(ICO_MD5);
+		expect(game?.rom?.md5).toBe(ICO_MD5);
 	});
 
-	it("keeps a ROM game whose disc the backend cannot identify", async () => {
+	it("keeps a ROM game the backend cannot identify", async () => {
 		const game = await new Games(identity).get(FINAL_FANTASY_ID);
 
 		expect(game?.romPath).toBe(FINAL_FANTASY_PATH);
-		expect(game?.disc).toBeUndefined();
+		expect(game?.rom).toBeUndefined();
 	});
 
 	it("reads each shortcut from Steam once per session", async () => {
@@ -218,7 +217,7 @@ describe("Games.get", () => {
 		resolve(ICO_PATH);
 		const [first, second] = await Promise.all([ico, finalFantasy]);
 
-		expect(first?.disc?.md5).toBe(ICO_MD5);
+		expect(first?.rom?.md5).toBe(ICO_MD5);
 		expect(second?.romPath).toBe(FINAL_FANTASY_PATH);
 		expect(identity.identify).toHaveBeenCalledOnce();
 		expect(
@@ -239,7 +238,7 @@ describe("Games.get", () => {
 			games.get(FINAL_FANTASY_ID),
 		]);
 
-		expect(ico?.disc?.md5).toBe(ICO_MD5);
+		expect(ico?.rom?.md5).toBe(ICO_MD5);
 		expect(finalFantasy?.romPath).toBe(FINAL_FANTASY_PATH);
 		expect(identity.identify).toHaveBeenCalledTimes(2);
 	});
@@ -272,7 +271,7 @@ describe("Games.get", () => {
 
 		const game = await games.get(ICO_ID);
 
-		expect(game?.disc?.md5).toBe(ICO_MD5);
+		expect(game?.rom?.md5).toBe(ICO_MD5);
 	});
 
 	it("does not ask Activity's catalog", async () => {
@@ -314,7 +313,7 @@ describe("Games.get", () => {
 });
 
 describe("Games.mount", () => {
-	it("identifies every shortcut's disc in one backend batch", async () => {
+	it("identifies every shortcut's ROM in one backend batch", async () => {
 		const games = new Games(identity);
 
 		await games.mount();
@@ -333,7 +332,7 @@ describe("Games.mount", () => {
 
 		const game = await lookup;
 
-		expect(game?.disc?.md5).toBe(ICO_MD5);
+		expect(game?.rom?.md5).toBe(ICO_MD5);
 		expect(identity.locate).toHaveBeenCalledTimes(SHORTCUTS.length);
 		expect(identity.identify).toHaveBeenCalledOnce();
 		expect(
@@ -359,12 +358,12 @@ describe("Games.mount", () => {
 
 		const game = await games.get(ICO_ID);
 
-		expect(game?.disc?.md5).toBe(ICO_MD5);
+		expect(game?.rom?.md5).toBe(ICO_MD5);
 	});
 });
 
 describe("Games.getRelease", () => {
-	it("returns the Activity release of the disc the shortcut launches", async () => {
+	it("returns the Activity release of the ROM the shortcut launches", async () => {
 		mocks.recognitions.mockImplementation(answerForIco(ICO_RELEASE));
 
 		const release = await new Games(identity).getRelease(ICO_ID);
@@ -391,7 +390,7 @@ describe("Games.getRelease", () => {
 		expect(release?.revisionId).toBe("revision-ico-us");
 	});
 
-	it("asks Activity once about a recognised disc", async () => {
+	it("asks Activity once about a recognised ROM", async () => {
 		mocks.recognitions.mockImplementation(answerForIco(ICO_RELEASE));
 		const games = new Games(identity);
 
@@ -401,7 +400,7 @@ describe("Games.getRelease", () => {
 		expect(mocks.recognitions).toHaveBeenCalledOnce();
 	});
 
-	it("trusts Activity's definitive answer that it does not know the disc", async () => {
+	it("trusts Activity's definitive answer that it does not know the ROM", async () => {
 		mocks.recognitions.mockImplementation(
 			// oxlint-disable-next-line unicorn/no-null -- `recognize_games` reports "not recognised" as null fields.
 			answerForIco({
@@ -445,7 +444,7 @@ describe("Games.getRelease", () => {
 		expect(release?.revisionId).toBe("revision-ico-us");
 	});
 
-	it("does not ask Activity about a disc the backend cannot identify", async () => {
+	it("does not ask Activity about a ROM the backend cannot identify", async () => {
 		await expect(
 			new Games(identity).getRelease(FINAL_FANTASY_ID),
 		).resolves.toBeUndefined();
@@ -459,7 +458,7 @@ describe("Games.sync", () => {
 	const LIBRARY_SIZE = sum(BATCH_LENGTHS);
 	const appIds = Array.from({ length: LIBRARY_SIZE }, (_, index) => index + 1);
 
-	/** Every shortcut launches an identifiable disc. */
+	/** Every shortcut launches an identifiable ROM. */
 	function library(): FakeIdentity {
 		const large = new FakeIdentity();
 
@@ -468,7 +467,7 @@ describe("Games.sync", () => {
 		large.identify.mockImplementation(async (games) =>
 			games.map((game) =>
 				game.identifiedAs(
-					DiscIdentity.fromResult({
+					RomIdentity.fromResult({
 						appId: game.appId,
 						game_identity_md5: `${game.appId}`.padStart(ICO_MD5.length, "0"),
 						platform: "ps2",
@@ -536,7 +535,7 @@ describe("Games.sync", () => {
 		expect(mocks.recognitions).not.toHaveBeenCalled();
 	});
 
-	it("skips games without a disc identity and counts games Activity did not answer", async () => {
+	it("skips games without a ROM identity and counts games Activity did not answer", async () => {
 		mocks.batches.mockImplementation(answerForIco(ICO_RELEASE));
 
 		await expect(new Games(identity).sync()).resolves.toMatchObject({

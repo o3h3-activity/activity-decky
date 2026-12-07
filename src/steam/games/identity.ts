@@ -1,4 +1,4 @@
-import { getGameIdentities } from "@api/discIdentity";
+import { getGameIdentities } from "@api/gameIdentity";
 import { SteamClient } from "@steam/proxy/appDetailsStore";
 import { AppStore } from "@steam/proxy/appStore";
 import {
@@ -6,7 +6,7 @@ import {
 	SUPPORTED_ROM_EXTENSIONS,
 } from "@steam/utils/launchCommand";
 import { isNil, withTimeout } from "es-toolkit";
-import { DiscIdentity, type Game } from "./game";
+import { RomIdentity, type Game } from "./game";
 
 /** Bounds one shortcut's details request, so a request Steam never answers cannot stall its caller. */
 const APP_DETAILS_TIMEOUT_MS = 30_000;
@@ -42,7 +42,7 @@ export class Identity {
 		return path ?? undefined;
 	}
 
-	/** Attaches each disc the backend identifies, in one batch; the others stay unidentified. */
+	/** Attaches each ROM the backend identifies, in one batch; the others stay unidentified. */
 	async identify(games: readonly Game[]): Promise<Game[]> {
 		const results = await getGameIdentities(
 			games.map((game) => game.toIdentityRequest()),
@@ -53,7 +53,7 @@ export class Identity {
 
 			return isNil(result)
 				? game
-				: game.identifiedAs(DiscIdentity.fromResult(result));
+				: game.identifiedAs(RomIdentity.fromResult(result));
 		});
 	}
 }

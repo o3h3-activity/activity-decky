@@ -1,18 +1,18 @@
 /* oxlint-disable vitest/prefer-strict-boolean-matchers -- Conflicts with the required prefer-to-be-truthy/falsy rules. */
 import { EAppType } from "@decky/ui/dist/globals/steam-client/App";
 import { Games } from "@steam/games";
-import { DiscIdentity, type Game } from "@steam/games/game";
+import { RomIdentity, type Game } from "@steam/games/game";
 import { Identity } from "@steam/games/identity";
 import { isNil } from "es-toolkit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isSupportedShortcut } from "./shortcutEligibility";
 
 vi.mock(import("@api/catalog"), () => ({}) as never);
-vi.mock(import("@api/discIdentity"), () => ({}) as never);
+vi.mock(import("@api/gameIdentity"), () => ({}) as never);
 
 const APP_ID = 10;
 const ROM_PATH = "/roms/Ico.iso";
-const DISC = DiscIdentity.fromResult({
+const ROM = RomIdentity.fromResult({
 	appId: APP_ID,
 	game_identity_md5: "0123456789abcdef0123456789abcdef",
 	platform: "ps2",
@@ -25,7 +25,7 @@ function createIdentity(): Identity {
 		shortcutAppIds: () => [],
 		locate: async () => ROM_PATH,
 		identify: async (games: readonly Game[]) =>
-			games.map((game) => game.identifiedAs(DISC)),
+			games.map((game) => game.identifiedAs(ROM)),
 	});
 }
 

@@ -8,7 +8,7 @@ import {
 } from "@decky/ui/dist/globals/steam-client/system/network";
 import { observable } from "@legendapp/state";
 import type { Games } from "@steam/games";
-import { DiscIdentity, Game, GameRelease } from "@steam/games/game";
+import { RomIdentity, Game, GameRelease } from "@steam/games/game";
 import { accountStore } from "@stores/account";
 import { playTimeSyncStore } from "@stores/playTimeSync";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -77,17 +77,17 @@ const UNKNOWN_DELIVERY: ApiFailure = {
 const UNREACHABLE: ApiFailure = { error: "unreachable", ok: false, status: 0 };
 const interval: PendingPlaytime = { appId: 42, endedAt: 2000, startedAt: 1000 };
 const unidentifiedGame = Game.launching(interval.appId, "/roms/Ico.iso");
-const disc = DiscIdentity.fromResult({
+const rom = RomIdentity.fromResult({
 	appId: interval.appId,
 	game_identity_md5: "0123456789abcdef0123456789abcdef",
 	platform: "ps2",
 	rcheevos_id: 21,
 	serial: "SCUS-97113",
 });
-const discGame = unidentifiedGame.identifiedAs(disc);
+const romGame = unidentifiedGame.identifiedAs(rom);
 const release = GameRelease.fromAnswer({
 	gameId: "game",
-	gameIdentityMd5: disc.md5,
+	gameIdentityMd5: rom.md5,
 	releaseId: "release",
 	releaseRevisionId: "revision",
 });
@@ -167,7 +167,7 @@ function removeUploaded(startedAt: number, endedAt: number): void {
 }
 
 function mount(
-	get = vi.fn<Games["get"]>().mockResolvedValue(discGame),
+	get = vi.fn<Games["get"]>().mockResolvedValue(romGame),
 	getRelease = vi.fn<Games["getRelease"]>().mockResolvedValue(release),
 ): { get: Games["get"]; getRelease: Games["getRelease"] } {
 	playTime = new PlayTime({ get, getRelease } as unknown as Games);
@@ -276,7 +276,7 @@ describe("PlayTime collection", () => {
 		expect(mocks.enqueue).not.toHaveBeenCalled();
 	});
 
-	it("queues an identified disc before catalog resolution and replays it after restart", async () => {
+	it("queues an identified ROM before catalog resolution and replays it after restart", async () => {
 		const resolution = Promise.withResolvers<GameRelease | undefined>();
 		const { getRelease } = mount(
 			undefined,
@@ -307,7 +307,7 @@ describe("PlayTime collection", () => {
 		await vi.waitFor(() => expect(entries).toEqual([]));
 	});
 
-	it("does not persist unsupported discs or a stale lookup after sharing flips off and on", async () => {
+	it("does not persist unsupported ROMs or a stale lookup after sharing flips off and on", async () => {
 		const lookup = Promise.withResolvers<Game | undefined>();
 		const { get } = mount(
 			vi.fn<Games["get"]>().mockReturnValue(lookup.promise),
@@ -317,7 +317,7 @@ describe("PlayTime collection", () => {
 		await vi.waitFor(() => expect(get).toHaveBeenCalledOnce());
 		playTimeSyncStore.isEnabled.set(false);
 		playTimeSyncStore.isEnabled.set(true);
-		lookup.resolve(discGame);
+		lookup.resolve(romGame);
 		await Promise.resolve();
 		expect(mocks.enqueue).not.toHaveBeenCalled();
 
@@ -337,7 +337,7 @@ describe("PlayTime collection", () => {
 		supportedCommit();
 		await vi.waitFor(() => expect(get).toHaveBeenCalledOnce());
 		accountStore.profile.set(profile(STEAM_ID));
-		lookup.resolve(discGame);
+		lookup.resolve(romGame);
 
 		await vi.waitFor(() =>
 			expect(mocks.record).toHaveBeenCalledWith(
@@ -361,7 +361,7 @@ describe("PlayTime collection", () => {
 		supportedCommit();
 		await vi.waitFor(() => expect(get).toHaveBeenCalledOnce());
 		authorize("2031-01-01T00:00:00Z");
-		lookup.resolve(discGame);
+		lookup.resolve(romGame);
 
 		await vi.waitFor(() =>
 			expect(mocks.record).toHaveBeenCalledWith(
@@ -386,7 +386,7 @@ describe("PlayTime collection", () => {
 		await vi.waitFor(() => expect(get).toHaveBeenCalledOnce());
 		accountStore.authorization.set(authorization("signedOut"));
 		authorize();
-		lookup.resolve(discGame);
+		lookup.resolve(romGame);
 		await Promise.resolve();
 
 		expect(mocks.enqueue).not.toHaveBeenCalled();
@@ -402,7 +402,7 @@ describe("PlayTime collection", () => {
 		await vi.waitFor(() => expect(get).toHaveBeenCalledOnce());
 		accountStore.profile.set(profile("other"));
 		accountStore.profile.set(profile(STEAM_ID));
-		lookup.resolve(discGame);
+		lookup.resolve(romGame);
 		await Promise.resolve();
 
 		expect(mocks.enqueue).not.toHaveBeenCalled();

@@ -2,9 +2,9 @@ import { Field, PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
 import { useValue } from "@legendapp/state/react";
 import { accountStore } from "@stores/account";
 import {
-	type DiscDetectionStatus,
-	discDetectionStore,
-} from "@stores/discDetection";
+	type GameDetectionStatus,
+	gameDetectionStore,
+} from "@stores/gameDetection";
 import { playTimeSyncStore, savePlayTimeSync } from "@stores/playTimeSync";
 import { showErrorToast } from "@ui/toasts";
 import logger from "@utils/logger";
@@ -15,7 +15,7 @@ import {
 	type StatusRow,
 } from "./activityStatus";
 
-const DISC_DETECTION: Readonly<Record<DiscDetectionStatus, StatusRow>> = {
+const GAME_DETECTION: Readonly<Record<GameDetectionStatus, StatusRow>> = {
 	available: { value: "Available" },
 	checking: { value: "Checking…" },
 	unavailable: {
@@ -41,7 +41,7 @@ function renderStatus(
 /** What works on this Deck right now, beyond the account itself. */
 export function ActivityStatusSettings(): ReactElement {
 	const authorization = useValue(accountStore.authorization);
-	const discDetection = useValue(discDetectionStore.status);
+	const gameDetection = useValue(gameDetectionStore.status);
 	const loadError = useValue(accountStore.loadError);
 	const isPlayTimeSyncEnabled = useValue(playTimeSyncStore.isEnabled);
 	const [isSavingPlayTimeSync, setIsSavingPlayTimeSync] = useState(false);
@@ -63,7 +63,7 @@ export function ActivityStatusSettings(): ReactElement {
 
 	return (
 		<PanelSection title="Status">
-			{renderStatus("Disc game detection", DISC_DETECTION[discDetection])}
+			{renderStatus("Disc game detection", GAME_DETECTION[gameDetection])}
 
 			{renderStatus(
 				"RetroAchievements",

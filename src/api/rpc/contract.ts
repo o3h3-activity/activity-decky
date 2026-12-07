@@ -1,7 +1,7 @@
 import type { ActivityUser } from "../account";
 import type { PendingPlaytime } from "../activity";
 import type { GameRecognitionResult } from "../catalog";
-import type { GameIdentityRequest, GameIdentityResult } from "../discIdentity";
+import type { GameIdentityRequest, GameIdentityResult } from "../gameIdentity";
 import type { components } from "../../../steam-deck-api";
 import type { ApiResult } from "./result";
 
