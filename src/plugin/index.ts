@@ -13,8 +13,8 @@ import logger, { setDebugEnabled } from "@utils/logger";
 import { isNil } from "es-toolkit";
 import type { Emitter } from "nanoevents";
 
-const DISC_DETECTION_UNAVAILABLE =
-	"Disc game detection is unavailable, so RetroAchievements for PS1, PS2 and PSP disc images won't load.";
+const GAME_DETECTION_UNAVAILABLE =
+	"Game detection is unavailable. Game recognition and RetroAchievements progress won't load.";
 
 /** Owns plugin-wide startup and cleanup, independently of Steam login sessions. */
 export class Plugin {
@@ -80,7 +80,7 @@ export class Plugin {
 		if (connected) {
 			logger.info("[activity] game-anatomy connected");
 		} else {
-			showErrorToast(DISC_DETECTION_UNAVAILABLE);
+			showErrorToast(GAME_DETECTION_UNAVAILABLE);
 		}
 	}
 }

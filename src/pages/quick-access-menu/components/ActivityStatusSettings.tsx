@@ -19,8 +19,7 @@ const GAME_DETECTION: Readonly<Record<GameDetectionStatus, StatusRow>> = {
 	available: { value: "Available" },
 	checking: { value: "Checking…" },
 	unavailable: {
-		description:
-			"RetroAchievements for PS1, PS2 and PSP disc images won’t load.",
+		description: "Game recognition and RetroAchievements progress won’t load.",
 		value: "Unavailable",
 	},
 };
@@ -63,7 +62,7 @@ export function ActivityStatusSettings(): ReactElement {
 
 	return (
 		<PanelSection title="Status">
-			{renderStatus("Disc game detection", GAME_DETECTION[gameDetection])}
+			{renderStatus("Game detection", GAME_DETECTION[gameDetection])}
 
 			{renderStatus(
 				"RetroAchievements",
