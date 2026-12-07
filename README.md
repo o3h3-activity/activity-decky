@@ -15,7 +15,7 @@ TLDR: Social features for emulated of a simple Steam game now is supported for n
 - Display RetroAchievementts.
 - Sign in through a QR code or device code.
 
-Currently are supported only: **PlayStation, PlayStation 2, and PSP** games.
+Supported systems: **PlayStation, PlayStation 2, PSP, NES / Famicom, and Super Nintendo / Super Famicom**. For NES, catalog recognition requires a standalone ROM with an iNES or NES 2.0 header. For NES and SNES, Activity recognizes only exact ROM files whose checksums are in the catalog.
 
 ## Showcase
 
@@ -43,7 +43,7 @@ Use an Activity account linked to the current Steam user to post comments. Retro
 
 PlayTime sharing requires the PlayTime Decky plugin and is off until you opt in. Choose **Yes** during sign-in setup, or enable **Status → PlayTime integration** in Activity's Quick Access Menu settings. This control is only shown while signed in to Activity. Signing out preserves your saved choice, but hides the control and stops PlayTime uploads, including intervals still waiting for game recognition.
 
-The plugin settings show account status and game-detection availability. Enable **Advanced → Debug logging** when collecting logs for a bug report. If disc detection is unavailable, RetroAchievements progress for supported disc images cannot load; check that the installed package includes the native `game-anatomy` extension.
+The plugin settings show account status and game-detection availability. Enable **Advanced → Debug logging** when collecting logs for a bug report. If game detection is unavailable, check that the installed package includes the native `game-anatomy` extension.
 
 ## Development requirements
 
