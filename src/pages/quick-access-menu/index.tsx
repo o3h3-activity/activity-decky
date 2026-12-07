@@ -1,11 +1,13 @@
 import { setIsDebugEnabled } from "@api/settings";
 import { PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
+import { attachTailwind } from "@ui/tailwind";
 import { showErrorToast } from "@ui/toasts";
 import logger from "@utils/logger";
 import { type ReactElement, useCallback, useState } from "react";
 import { ActivityAccountSettings } from "./components/ActivityAccountSettings";
 import { ActivityLinks } from "./components/ActivityLinks";
 import { ActivityStatusSettings } from "./components/ActivityStatusSettings";
+import { SteamIntegrationSettings } from "./components/SteamIntegrationSettings";
 
 async function saveDebugSetting(enabled: boolean): Promise<void> {
 	try {
@@ -28,7 +30,8 @@ export function ActivitySettings(): ReactElement {
 	}, []);
 
 	return (
-		<>
+		// The Quick Access Menu is its own document: Tailwind classes need a copy of the stylesheet there.
+		<div ref={attachTailwind}>
 			<ActivityAccountSettings />
 
 			<ActivityStatusSettings />
@@ -42,9 +45,11 @@ export function ActivitySettings(): ReactElement {
 						onChange={handleDebugChange}
 					/>
 				</PanelSectionRow>
+
+				<SteamIntegrationSettings />
 			</PanelSection>
 
 			<ActivityLinks />
-		</>
+		</div>
 	);
 }
