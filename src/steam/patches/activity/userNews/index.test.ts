@@ -1,4 +1,9 @@
-import type { callOriginal, findModuleExport, replacePatch } from "@decky/ui";
+import type {
+	callOriginal,
+	findModuleExport,
+	findVar,
+	replacePatch,
+} from "@decky/ui";
 import type {
 	AchievementsProvider,
 	MappedAchievements,
@@ -6,9 +11,6 @@ import type {
 import type { Games } from "@steam/games";
 import type { ShortcutClanRegistry } from "@steam/patches/shortcuts/clanIdentity";
 import type { AppStore } from "@steam/proxy/appStore";
-import type { QueryClient } from "@steam/proxy/queryClient";
-import type { StoreItemCache } from "@steam/proxy/storeItemCache";
-import type { UserNewsService } from "@steam/proxy/userNewsService";
 import { DEPENDENCY_READY_TIMEOUT_MS } from "@steam/waitForDependency";
 import { steamIntegrationStore } from "@stores/steamIntegration";
 import { startTestIntegrationSession } from "@stores/steamIntegration.testing";
@@ -22,13 +24,11 @@ import { UserStatusRegistry } from "../userStatus/statusRegistry";
 type DeckyUiModule = {
 	callOriginal: typeof callOriginal;
 	findModuleExport: typeof findModuleExport;
+	findVar: typeof findVar;
 	replacePatch: typeof replacePatch;
 	sleep: (interval: number) => Promise<void>;
 };
 type AppStoreModule = { AppStore: typeof AppStore };
-type StoreItemCacheModule = { StoreItemCache: typeof StoreItemCache };
-type QueryClientModule = { QueryClient: typeof QueryClient };
-type UserNewsServiceModule = { UserNewsService: typeof UserNewsService };
 type LoggerModule = { default: typeof logger };
 type PatchCallback = (args: unknown[]) => unknown;
 
@@ -43,27 +43,42 @@ const mocks = vi.hoisted(() => {
 		m_mapApps: new Map(),
 	};
 
+	class UserNewsEvent {
+		static fromObject(fields: Record<string, unknown>): UserNewsEvent {
+			return new UserNewsEvent(fields);
+		}
+
+		constructor(readonly fields: Record<string, unknown>) {}
+
+		serializeBinary(): Uint8Array {
+			return new Uint8Array();
+		}
+
+		getClassName(): string {
+			return "CUserNews_Event";
+		}
+	}
+
 	return {
 		cache,
 		callbacks,
 		callOriginal: Symbol("callOriginal"),
-		gameActivityService: { GetActivity: vi.fn<() => unknown>() },
+		gameActivityService: {
+			GetActivity() {
+				return "UserGameActivity.GetActivity#1";
+			},
+		},
 		getAchievements: vi.fn<() => Promise<MappedAchievements | undefined>>(),
 		getActivity: vi.fn<() => Promise<unknown>>(),
 		getFriendsGameplay: vi.fn<() => Promise<unknown>>(),
 		getRelease: vi.fn<(appId: number) => Promise<unknown>>(),
-		getUserNewsService: vi.fn<() => typeof service | undefined>(() => service),
 		isAppShortcut: vi.fn<(appId: number) => boolean>(() => true),
 		isSupported: vi.fn<(appId: number) => boolean>(() => false),
+		newsServiceAvailable: true,
 		queryClient: undefined as SteamQueryClient | undefined,
-		proto: {
-			fromObject: (fields: Record<string, unknown>) => ({
-				fields,
-				serializeBinary: () => new Uint8Array(),
-			}),
-			prototype: {},
-		},
+		proto: UserNewsEvent,
 		registerClan: vi.fn<(appId: number) => void>(),
+		service,
 		unpatch: vi.fn<() => void>(),
 	};
 });
@@ -90,7 +105,14 @@ vi.mock(
 	() =>
 		({
 			callOriginal: mocks.callOriginal,
-			findModuleExport: vi.fn<typeof findModuleExport>(),
+			findModuleExport: (predicate: (value: unknown) => boolean) =>
+				[mocks.queryClient].find(predicate),
+			findVar: (predicate: (value: unknown) => boolean) =>
+				[
+					mocks.newsServiceAvailable ? mocks.service : undefined,
+					mocks.gameActivityService,
+					mocks.proto,
+				].find(predicate),
 			replacePatch: vi.fn<
 				(
 					target: unknown,
@@ -142,38 +164,6 @@ vi.mock(
 				}),
 			},
 		}) as unknown as AppStoreModule,
-);
-
-vi.mock(
-	import("@steam/proxy/storeItemCache"),
-	() =>
-		({
-			StoreItemCache: {
-				getStoreItemCache: vi.fn<() => typeof mocks.cache>(() => mocks.cache),
-			},
-		}) as unknown as StoreItemCacheModule,
-);
-
-vi.mock(
-	import("@steam/proxy/queryClient"),
-	() =>
-		({
-			QueryClient: {
-				getQueryClient: () => mocks.queryClient as unknown as SteamQueryClient,
-			},
-		}) as unknown as QueryClientModule,
-);
-
-vi.mock(
-	import("@steam/proxy/userNewsService"),
-	() =>
-		({
-			UserNewsService: {
-				getUserGameActivityService: () => mocks.gameActivityService,
-				getProtoEventConstructor: () => mocks.proto,
-				getUserNewsService: mocks.getUserNewsService,
-			},
-		}) as unknown as UserNewsServiceModule,
 );
 
 vi.mock(
@@ -320,6 +310,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.cache.m_mapApps.clear();
 	mocks.callbacks.clear();
+	mocks.newsServiceAvailable = true;
 	mocks.isAppShortcut.mockReturnValue(true);
 	mocks.isSupported.mockReturnValue(false);
 	mocks.getRelease.mockResolvedValue({
@@ -369,6 +360,7 @@ beforeEach(() => {
 	};
 
 	vi.stubGlobal("window", {
+		StoreItemCache: mocks.cache,
 		appActivityStore: {
 			CMInterface: {
 				steamid: {
@@ -396,10 +388,13 @@ describe("SteamUserNewsPatcher", () => {
 		onTestFinished,
 	}) => {
 		vi.useFakeTimers();
-		mocks.getUserNewsService.mockReturnValueOnce(undefined);
+		mocks.newsServiceAvailable = false;
 		mocks.queryClient = undefined;
 		onTestFinished(startTestIntegrationSession());
 		createPatcher();
+
+		await vi.advanceTimersByTimeAsync(0);
+		mocks.newsServiceAvailable = true;
 
 		await vi.advanceTimersByTimeAsync(DEPENDENCY_READY_TIMEOUT_MS - 1);
 		expect(steamIntegrationStore.session.get()?.activityFeed).toBeUndefined();
