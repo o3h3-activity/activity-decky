@@ -1,4 +1,4 @@
-import { afterPatch, findModuleExport } from "@decky/ui";
+import { afterPatch, findVar } from "@decky/ui";
 import { LifetimeScope } from "@steam/lifetimeScope";
 import logger from "@utils/logger";
 import { isNil } from "es-toolkit";
@@ -141,16 +141,9 @@ export class UserStatusDeleteConfirmationModalPatcher {
 	}
 
 	private patchModalManager(): void {
-		const discoveredConstructor: unknown = findModuleExport(
-			isModalManagerConstructor,
-		);
-		const modalManagerConstructor = isModalManagerConstructor(
-			discoveredConstructor,
-		)
-			? discoveredConstructor
-			: undefined;
+		const modalManagerConstructor: unknown = findVar(isModalManagerConstructor);
 
-		if (!modalManagerConstructor) {
+		if (!isModalManagerConstructor(modalManagerConstructor)) {
 			this.scope.reportInstallation({
 				detail: "Steam’s modal manager wasn’t found.",
 				state: "unavailable",

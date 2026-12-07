@@ -1,12 +1,9 @@
 import type { getActivityUser } from "@api/account";
 import type { deleteComment, postComment } from "@api/activity";
-import {
-	type afterPatch,
-	type callOriginal,
-	findModuleExport,
-	type replacePatch,
-} from "@decky/ui";
+import type { ApiResult } from "@api/rpc/result";
+import { type callOriginal, findVar, type replacePatch } from "@decky/ui";
 import type { EResult } from "@decky/ui/dist/globals/steam-client/shared";
+import { afterPatch } from "@decky/ui/dist/utils/patcher.js";
 import type { Games } from "@steam/games";
 import { GameRelease } from "@steam/games/game";
 import type { AppActivityStore } from "@steam/proxy/appActivityStore";
@@ -21,7 +18,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 type DeckyUiModule = {
 	afterPatch: typeof afterPatch;
 	callOriginal: typeof callOriginal;
-	findModuleExport: typeof findModuleExport;
+	findVar: typeof findVar;
 	replacePatch: typeof replacePatch;
 	sleep: () => Promise<void>;
 };
@@ -37,6 +34,21 @@ type PlayerServiceModule = { PlayerService: typeof PlayerService };
 type ToastModule = { showErrorToast: typeof showErrorToast };
 type LoggerModule = { default: typeof logger };
 type PatchCallback = (args: unknown[]) => unknown;
+
+class ModalManager {
+	constructor(private readonly close: () => void) {}
+
+	ShowModalInternal(_element: unknown): { Close: () => void } {
+		return { Close: this.close };
+	}
+
+	ShowLegacyPopupModal(
+		_title: string,
+		_element: unknown,
+	): { Close: () => void } {
+		return { Close: this.close };
+	}
+}
 
 const mocks = vi.hoisted(() => {
 	const callbacks = new Map<string, PatchCallback>();
@@ -83,9 +95,12 @@ vi.mock(
 	import("@decky/ui"),
 	() =>
 		({
-			afterPatch: vi.fn<typeof afterPatch>(),
+			afterPatch: (...args: Parameters<typeof afterPatch>) =>
+				afterPatch(...args),
 			callOriginal: mocks.callOriginal,
-			findModuleExport: vi.fn<typeof findModuleExport>(),
+			findVar: vi.fn<typeof findVar>((predicate) =>
+				[ModalManager].find(predicate),
+			),
 			replacePatch: vi.fn<
 				(
 					target: unknown,
@@ -158,6 +173,7 @@ const APP_ID = 123;
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.callbacks.clear();
+	mocks.deleteComment.mockReset();
 	mocks.isAppShortcut.mockReturnValue(true);
 	mocks.getRelease.mockReset();
 });
@@ -167,6 +183,7 @@ describe("UserStatusPatcher", () => {
 		onTestFinished,
 	}) => {
 		onTestFinished(startTestIntegrationSession());
+		vi.mocked(findVar).mockReturnValueOnce(undefined);
 		mocks.getRelease.mockResolvedValue(
 			GameRelease.fromAnswer({
 				appId: APP_ID,
@@ -230,7 +247,7 @@ describe("UserStatusPatcher", () => {
 		onTestFinished,
 	}) => {
 		onTestFinished(startTestIntegrationSession());
-		vi.mocked(findModuleExport).mockImplementationOnce(() => {
+		vi.mocked(findVar).mockImplementationOnce(() => {
 			throw new Error("Steam internals");
 		});
 
@@ -319,4 +336,77 @@ describe("UserStatusPatcher", () => {
 		expect(mocks.deleteComment).not.toHaveBeenCalled();
 		patcher.unMount();
 	});
+
+	it.each(["inline", "popout"])(
+		"closes the %s confirmation only after Activity deletes the comment",
+		async (mode) => {
+			mocks.getRelease.mockResolvedValue(
+				GameRelease.fromAnswer({
+					appId: APP_ID,
+					gameId: "game",
+					releaseId: "release",
+					releaseRevisionId: "revision",
+				}),
+			);
+
+			const deletion = Promise.withResolvers<ApiResult>();
+
+			mocks.deleteComment
+				.mockResolvedValueOnce({ error: "httpError", ok: false, status: 500 })
+				.mockReturnValueOnce(deletion.promise);
+
+			const patcher = new UserStatusPatcher({
+				getRelease: mocks.getRelease,
+				isSupported: mocks.isSupported,
+			} as unknown as Games);
+
+			try {
+				const deleteStatus = await vi.waitUntil(() =>
+					mocks.callbacks.get("DeletePostedStatus"),
+				);
+
+				patcher.register({
+					accountId: 1,
+					appId: APP_ID,
+					commentId: "comment",
+					ownedByCurrentUser: true,
+					postId: "123",
+					statusText: "Hello",
+					steamId: "steam",
+				});
+
+				const close = vi.fn<() => void>();
+				const manager = new ModalManager(close);
+				const element = {
+					props: { event: { GetUserStatus: () => ({ time: 123 }) } },
+				};
+
+				if (mode === "inline") {
+					manager.ShowModalInternal(element);
+				} else {
+					manager.ShowLegacyPopupModal("Delete status", element);
+				}
+
+				const args = [undefined, { Body: () => ({ postid: () => "123" }) }];
+
+				await deleteStatus(args);
+				expect(mocks.deleteComment).toHaveBeenCalledOnce();
+				expect(close).not.toHaveBeenCalled();
+
+				const pending = deleteStatus(args);
+
+				await vi.waitFor(() =>
+					expect(mocks.deleteComment).toHaveBeenCalledTimes(2),
+				);
+
+				expect(close).not.toHaveBeenCalled();
+
+				deletion.resolve({ data: undefined, ok: true });
+				await pending;
+				expect(close).toHaveBeenCalledOnce();
+			} finally {
+				patcher.unMount();
+			}
+		},
+	);
 });
