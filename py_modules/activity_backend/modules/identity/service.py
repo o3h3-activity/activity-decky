@@ -26,8 +26,8 @@ from .models import (
 class GameAnatomy(Protocol):
     """Native game-anatomy operations consumed by identity workflows."""
 
-    def generate_hash(self, path: str) -> object:
-        """Return untrusted identity information for a disc image."""
+    def game_info(self, path: str) -> object:
+        """Return untrusted identity metadata for a ROM."""
         ...
 
 
@@ -40,7 +40,7 @@ class NativeOperations(Protocol):
 
 
 class GameIdentityBatch:
-    """Identify supported disc images and cache successful file identities."""
+    """Identify supported ROMs and cache successful file identities."""
 
     def __init__(
         self, home: Path, native: NativeOperations, logger: logging.Logger
@@ -81,10 +81,10 @@ class GameIdentityBatch:
         return self._identify_uncached(game_anatomy, key, path)
 
     async def handshake(self) -> bool:
-        """Load game-anatomy and verify that its hashing entrypoint is available."""
+        """Load game-anatomy and verify that its metadata entry point is available."""
         try:
             game_anatomy = await asyncio.to_thread(self._native.load)
-            connected = callable(game_anatomy.generate_hash)
+            connected = callable(game_anatomy.game_info)
         except (AttributeError, ImportError, OSError):
             self._logger.exception("game-anatomy startup check failed")
             return False
@@ -92,7 +92,7 @@ class GameIdentityBatch:
         if connected:
             self._logger.info("game-anatomy Python extension is connected")
         else:
-            self._logger.error("game-anatomy hashing entrypoint is unavailable")
+            self._logger.error("game-anatomy metadata entry point is unavailable")
         return connected
 
     def compute(self, games: Sequence[object]) -> list[dict[str, object]]:
@@ -132,7 +132,7 @@ class GameIdentityBatch:
         try:
             return identity_cache_key(path, path.stat())
         except OSError as error:
-            self._logger.info("Cannot stat disc image %s: %s", path, error)
+            self._logger.info("Cannot stat ROM %s: %s", path, error)
             return None
 
     def _cached_identity(self, key: FileMetadataKey) -> GameIdentity | None:
@@ -145,7 +145,7 @@ class GameIdentityBatch:
         pending: dict[FileMetadataKey, Path],
         identities: dict[FileMetadataKey, GameIdentity],
     ) -> None:
-        """Load game-anatomy once and identify every uncached disc image."""
+        """Load game-anatomy once and identify every uncached ROM."""
         try:
             game_anatomy = self._native.load()
         except (ImportError, OSError, ValueError):
@@ -160,7 +160,7 @@ class GameIdentityBatch:
     def _identify_uncached(
         self, game_anatomy: GameAnatomy, key: FileMetadataKey, path: Path
     ) -> IdentityLookup:
-        """Identify one uncached disc image, joining a hash of it already running.
+        """Identify one uncached ROM, joining a hash of it already running.
 
         The frontend abandons a slow batch at its deadline but cannot cancel it.
         A retry must wait for the running hash rather than read the same image again.
@@ -193,9 +193,9 @@ class GameIdentityBatch:
     def _hash(
         self, game_anatomy: GameAnatomy, key: FileMetadataKey, path: Path
     ) -> IdentityLookup:
-        """Identify, validate, and cache one disc image."""
+        """Identify, validate, and cache one ROM."""
         try:
-            info = game_anatomy.generate_hash(str(path))
+            info = game_anatomy.game_info(str(path))
         except RuntimeError as error:
             self._logger.info("game-anatomy cannot identify %s: %s", path, error)
             return IdentityLookup(None, is_unrecognized=True)

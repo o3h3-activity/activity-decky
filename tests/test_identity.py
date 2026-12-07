@@ -25,7 +25,7 @@ class GameIdentityBatchTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         for path in (iso, pbp, failure):
             path.write_bytes(b"disc")
         blueprint = MagicMock()
-        blueprint.generate_hash.side_effect = [
+        blueprint.game_info.side_effect = [
             {
                 "platform": "ps2",
                 "identity_md5": "iso-md5",
@@ -85,7 +85,7 @@ class GameIdentityBatchTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         )
         load.assert_called_once_with()
         self.assertEqual(
-            [call.args[0] for call in blueprint.generate_hash.call_args_list],
+            [call.args[0] for call in blueprint.game_info.call_args_list],
             [str(iso), str(pbp), str(failure)],
         )
 
@@ -102,7 +102,7 @@ class GameIdentityBatchTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         plugin = activity_main.Plugin()
 
         with patch.object(GameAnatomyNativeOperations, "load") as load:
-            load.return_value.generate_hash.return_value = identity
+            load.return_value.game_info.return_value = identity
             first_result = await plugin.get_game_identities(
                 [{"appId": 1, "path": "~/game.iso"}]
             )
@@ -126,7 +126,7 @@ class GameIdentityBatchTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         }
         plugin = activity_main.Plugin()
         with patch.object(GameAnatomyNativeOperations, "load") as load:
-            load.return_value.generate_hash.return_value = identity
+            load.return_value.game_info.return_value = identity
             await plugin.get_game_identities([{"appId": 1, "path": "~/game.iso"}])
 
         def request_json(url: str, **_: object) -> object:
@@ -136,7 +136,7 @@ class GameIdentityBatchTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             return {"ok": True}
 
         changed_blueprint = MagicMock()
-        changed_blueprint.generate_hash.return_value = identity
+        changed_blueprint.game_info.return_value = identity
         with (
             patch.object(
                 plugin.backend.authorization,
@@ -160,7 +160,7 @@ class GameIdentityBatchTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             )
 
         load.assert_called_once_with()
-        changed_blueprint.generate_hash.assert_called_once_with(str(rom))
+        changed_blueprint.game_info.assert_called_once_with(str(rom))
 
     async def test_retried_batch_joins_the_running_hash_of_an_uncached_rom(
         self,
@@ -177,7 +177,7 @@ class GameIdentityBatchTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         hashing = threading.Event()
         release = threading.Event()
 
-        def generate_hash(_path: str) -> object:
+        def game_info(_path: str) -> object:
             """Hold the first hash until the retry has had time to start its own."""
             hashing.set()
             _ = release.wait(timeout=5)
@@ -186,7 +186,7 @@ class GameIdentityBatchTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         plugin = activity_main.Plugin()
         request: list[object] = [{"appId": 1, "path": "~/game.iso"}]
         with patch.object(GameAnatomyNativeOperations, "load") as load:
-            load.return_value.generate_hash.side_effect = generate_hash
+            load.return_value.game_info.side_effect = game_info
             abandoned = asyncio.create_task(plugin.get_game_identities(request))
             self.assertTrue(await asyncio.to_thread(hashing.wait, 5))
             retried = asyncio.create_task(plugin.get_game_identities(request))
@@ -196,7 +196,7 @@ class GameIdentityBatchTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             first, second = await asyncio.gather(abandoned, retried)
 
         self.assertEqual(first, second)
-        load.return_value.generate_hash.assert_called_once_with(str(rom))
+        load.return_value.game_info.assert_called_once_with(str(rom))
 
     async def test_empty_batch_skips_native_import(self) -> None:
         """Do not load the extension when no input can reach it."""

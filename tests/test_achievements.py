@@ -74,7 +74,7 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         rom = self.path / "game.iso"
         rom.write_bytes(b"rom")
         blueprint = MagicMock()
-        blueprint.generate_hash.return_value = {
+        blueprint.game_info.return_value = {
             "platform": "ps1",
             "identity_md5": "abc",
             "retroachievements_platform_id": 12,
@@ -96,7 +96,7 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result, {"ok": True})
         self.assertEqual(second_result, {"ok": True})
-        blueprint.generate_hash.assert_called_once_with(str(rom))
+        blueprint.game_info.assert_called_once_with(str(rom))
         progress_url = request.call_args_list[1].args[0]
         self.assertEqual(
             parse_qs(urlsplit(progress_url).query),
@@ -109,7 +109,7 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         rom = self.path / "game.iso"
         rom.write_bytes(b"rom")
         blueprint = MagicMock()
-        blueprint.generate_hash.side_effect = RuntimeError("unrecognized")
+        blueprint.game_info.side_effect = RuntimeError("unrecognized")
 
         with (
             patch.object(GameAnatomyNativeOperations, "load", return_value=blueprint),
@@ -118,7 +118,7 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await client.get_progress("~/game.iso"))
             self.assertIsNone(await client.get_progress("~/game.iso"))
 
-        blueprint.generate_hash.assert_called_once_with(str(rom))
+        blueprint.game_info.assert_called_once_with(str(rom))
         request.assert_not_called()
 
     async def test_missing_session_credentials_skip_rom_lookup_and_network(
@@ -164,7 +164,7 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         rom = self.path / "game.iso"
         rom.write_bytes(b"rom")
         blueprint = MagicMock()
-        blueprint.generate_hash.return_value = {
+        blueprint.game_info.return_value = {
             "platform": "ps1",
             "identity_md5": "abc",
             "retroachievements_platform_id": 12,
@@ -206,7 +206,7 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         release_identity = threading.Event()
         blueprint = MagicMock()
 
-        def generate_hash(_path: str) -> object:
+        def game_info(_path: str) -> object:
             """Wait until the Activity session has been replaced."""
             identity_started.set()
             _ = release_identity.wait(timeout=5)
@@ -217,7 +217,7 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                 "serial": None,
             }
 
-        blueprint.generate_hash.side_effect = generate_hash
+        blueprint.game_info.side_effect = game_info
         with (
             patch.object(GameAnatomyNativeOperations, "load", return_value=blueprint),
             patch.object(
@@ -247,7 +247,7 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         progress_requested = threading.Event()
         release_progress = threading.Event()
         blueprint = MagicMock()
-        blueprint.generate_hash.return_value = {
+        blueprint.game_info.return_value = {
             "platform": "ps1",
             "identity_md5": "abc",
             "retroachievements_platform_id": 12,
