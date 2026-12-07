@@ -9,6 +9,9 @@ import type { AppStore } from "@steam/proxy/appStore";
 import type { QueryClient } from "@steam/proxy/queryClient";
 import type { StoreItemCache } from "@steam/proxy/storeItemCache";
 import type { UserNewsService } from "@steam/proxy/userNewsService";
+import { DEPENDENCY_READY_TIMEOUT_MS } from "@steam/waitForDependency";
+import { steamIntegrationStore } from "@stores/steamIntegration";
+import { startTestIntegrationSession } from "@stores/steamIntegration.testing";
 import type { SteamAppActivity } from "@typings/appActivityStore";
 import type { SteamQueryClient } from "@typings/queryClient";
 import { isObjectLike } from "@utils/isObjectLike";
@@ -20,7 +23,7 @@ type DeckyUiModule = {
 	callOriginal: typeof callOriginal;
 	findModuleExport: typeof findModuleExport;
 	replacePatch: typeof replacePatch;
-	sleep: () => Promise<void>;
+	sleep: (interval: number) => Promise<void>;
 };
 type AppStoreModule = { AppStore: typeof AppStore };
 type StoreItemCacheModule = { StoreItemCache: typeof StoreItemCache };
@@ -49,6 +52,7 @@ const mocks = vi.hoisted(() => {
 		getActivity: vi.fn<() => Promise<unknown>>(),
 		getFriendsGameplay: vi.fn<() => Promise<unknown>>(),
 		getRelease: vi.fn<(appId: number) => Promise<unknown>>(),
+		getUserNewsService: vi.fn<() => typeof service | undefined>(() => service),
 		isAppShortcut: vi.fn<(appId: number) => boolean>(() => true),
 		isSupported: vi.fn<(appId: number) => boolean>(() => false),
 		queryClient: undefined as SteamQueryClient | undefined,
@@ -60,7 +64,6 @@ const mocks = vi.hoisted(() => {
 			prototype: {},
 		},
 		registerClan: vi.fn<(appId: number) => void>(),
-		service,
 		unpatch: vi.fn<() => void>(),
 	};
 });
@@ -105,7 +108,13 @@ vi.mock(
 					unpatch: mocks.unpatch,
 				};
 			}),
-			sleep: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+			sleep: (interval: number) => {
+				const { promise, resolve } = Promise.withResolvers<void>();
+
+				setTimeout(resolve, interval);
+
+				return promise;
+			},
 		}) as unknown as DeckyUiModule,
 );
 
@@ -162,9 +171,7 @@ vi.mock(
 			UserNewsService: {
 				getUserGameActivityService: () => mocks.gameActivityService,
 				getProtoEventConstructor: () => mocks.proto,
-				getUserNewsService: vi.fn<() => typeof mocks.service>(
-					() => mocks.service,
-				),
+				getUserNewsService: mocks.getUserNewsService,
 			},
 		}) as unknown as UserNewsServiceModule,
 );
@@ -380,10 +387,33 @@ afterEach(() => {
 		patcher.unMount();
 	}
 
+	vi.useRealTimers();
 	vi.unstubAllGlobals();
 });
 
 describe("SteamUserNewsPatcher", () => {
+	it("reports only the Steam dependencies missing at the feed timeout", async ({
+		onTestFinished,
+	}) => {
+		vi.useFakeTimers();
+		mocks.getUserNewsService.mockReturnValueOnce(undefined);
+		mocks.queryClient = undefined;
+		onTestFinished(startTestIntegrationSession());
+		createPatcher();
+
+		await vi.advanceTimersByTimeAsync(DEPENDENCY_READY_TIMEOUT_MS - 1);
+		expect(steamIntegrationStore.session.get()?.activityFeed).toBeUndefined();
+
+		await vi.advanceTimersByTimeAsync(1);
+		expect(steamIntegrationStore.session.get()?.activityFeed).toEqual({
+			detail: "Missing from Steam: query client.",
+			state: "unavailable",
+		});
+
+		expect(mocks.callbacks.get("GetUserNews")).toBeUndefined();
+		expect(mocks.callbacks.get("GetActivity")).toBeUndefined();
+	});
+
 	it("rehydrates statuses below a restored watermark once, then preserves incremental activity", async () => {
 		mocks.isSupported.mockReturnValue(true);
 		await installPatcher();

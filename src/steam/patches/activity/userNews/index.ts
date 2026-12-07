@@ -14,7 +14,7 @@ import { UserNewsService } from "@steam/proxy/userNewsService";
 import {
 	DEPENDENCY_POLL_INTERVAL_MS,
 	DEPENDENCY_READY_TIMEOUT_MS,
-	waitForDependency,
+	waitForDependencies,
 } from "@steam/waitForDependency";
 import type { SteamAppActivity } from "@typings/appActivityStore";
 import type { ParsedUserNewsFeed } from "@typings/userNews";
@@ -77,7 +77,7 @@ type SteamUserNewsPatcherDependencies = Readonly<{
  * their synthetic clan IDs for later event and image requests.
  */
 export class SteamUserNewsPatcher {
-	private readonly scope = new LifetimeScope("UserNews");
+	private readonly scope = new LifetimeScope("UserNews", "activityFeed");
 	private readonly storeItems: ShortcutStoreItemPatcher;
 	private readonly initializedFeeds = new Set<number>();
 
@@ -123,45 +123,50 @@ export class SteamUserNewsPatcher {
 			return;
 		}
 
-		const dependencies = await waitForDependency(
+		const dependencies = await waitForDependencies(
 			this.scope,
-			() => {
-				const service = UserNewsService.getUserNewsService();
-				const gameActivityService =
-					UserNewsService.getUserGameActivityService();
-				const proto = UserNewsService.getProtoEventConstructor();
-				const storeItemCache = StoreItemCache.getStoreItemCache();
-				const queryClient = QueryClient.getQueryClient();
-
-				return !isNil(service) &&
-					!isNil(gameActivityService) &&
-					!isNil(proto) &&
-					!isNil(storeItemCache) &&
-					!isNil(queryClient)
-					? { service, gameActivityService, proto, storeItemCache, queryClient }
-					: undefined;
+			{
+				gameActivityService: [
+					"UserGameActivity service",
+					() => UserNewsService.getUserGameActivityService(),
+				],
+				proto: [
+					"CUserNews_Event protocol",
+					() => UserNewsService.getProtoEventConstructor(),
+				],
+				queryClient: ["query client", () => QueryClient.getQueryClient()],
+				service: [
+					"UserNews service",
+					() => UserNewsService.getUserNewsService(),
+				],
+				storeItemCache: [
+					"StoreItem cache",
+					() => StoreItemCache.getStoreItemCache(),
+				],
 			},
 			DEPENDENCY_POLL_INTERVAL_MS,
 			DEPENDENCY_READY_TIMEOUT_MS,
 		);
 
-		if (!dependencies) {
-			logger.error(
-				"[UserNews] News/game activity services, event protocol, StoreItem cache, or query client not found.",
-			);
+		if ("missing" in dependencies) {
+			this.scope.reportInstallation({
+				detail: `Missing from Steam: ${dependencies.missing.join(", ")}.`,
+				state: "unavailable",
+			});
 
 			this.unMount();
 
 			return;
 		}
 
-		const { service, gameActivityService, proto, storeItemCache, queryClient } =
-			dependencies;
+		const { gameActivityService, proto, queryClient, service, storeItemCache } =
+			dependencies.found;
 
 		this.storeItems.install(storeItemCache, queryClient);
 		this.patchGetUserNews(service, proto);
 		this.patchGetGameActivity(gameActivityService);
 		this.patchGetAppDetailsSpotlight(service);
+		this.scope.reportInstallation({ state: "installed" });
 	}
 
 	private patchGetUserNews(

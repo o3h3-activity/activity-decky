@@ -34,3 +34,53 @@ export async function waitForDependency<T>(
 
 	return found ? (dependency ?? undefined) : undefined;
 }
+
+/** A dependency that was found, or the labels of the parts Steam lacks. */
+export type DependencyLookup<T> =
+	| Readonly<{ found: T }>
+	| Readonly<{ missing: readonly string[] }>;
+
+type LabeledLookups = Readonly<
+	Record<string, readonly [label: string, lookup: () => unknown]>
+>;
+
+type FoundDependencies<T extends LabeledLookups> = {
+	[K in keyof T]: NonNullable<ReturnType<T[K][1]>>;
+};
+
+/**
+ * Polls several labeled dependencies until every one is found. Timeout names
+ * those the last poll missed; cancellation throws like `waitForDependency`.
+ */
+export async function waitForDependencies<const T extends LabeledLookups>(
+	scope: LifetimeScope,
+	lookups: T,
+	interval: number,
+	timeout: number,
+): Promise<DependencyLookup<FoundDependencies<T>>> {
+	let missing: string[] = [];
+	const found = await waitForDependency(
+		scope,
+		() => {
+			const values: Record<string, unknown> = {};
+
+			missing = [];
+
+			for (const [key, [label, lookup]] of Object.entries(lookups)) {
+				const value = lookup();
+
+				if (isNil(value)) {
+					missing.push(label);
+				} else {
+					values[key] = value;
+				}
+			}
+
+			return missing.length === 0 ? values : undefined;
+		},
+		interval,
+		timeout,
+	);
+
+	return found ? { found: found as FoundDependencies<T> } : { missing };
+}

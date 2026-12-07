@@ -3,7 +3,6 @@ import { LifetimeScope } from "@steam/lifetimeScope";
 import type { ShortcutClanRegistry } from "@steam/patches/shortcuts/clanIdentity";
 import { ClanImageHelper } from "@steam/proxy/clanImageHelper";
 import { isObjectLike } from "@utils/isObjectLike";
-import logger from "@utils/logger";
 import { isNil } from "es-toolkit";
 import { SAMPLE_EVENT_CAPSULE } from "./eventImages";
 
@@ -39,15 +38,14 @@ function clanAccountIdFromImageArg(value: unknown): number | undefined {
  * Other image requests keep Steam's URL.
  */
 export class ShortcutClanImagePatch {
-	private readonly scope = new LifetimeScope("ShortcutClanImage");
+	private readonly scope = new LifetimeScope(
+		"ShortcutClanImage",
+		"announcementArtwork",
+	);
 
 	constructor(private readonly shortcutClans: ShortcutClanRegistry) {
-		try {
-			this.installPatches();
-		} catch (error: unknown) {
-			this.unMount();
-			logger.error("[ShortcutClanImage] Failed to install patches", error);
-		}
+		// Installs synchronously; only the failure report waits a microtask.
+		this.scope.installGuarded(async () => this.installPatches());
 	}
 
 	unMount(): void {
@@ -58,7 +56,10 @@ export class ShortcutClanImagePatch {
 		const helper = ClanImageHelper.getClanImageHelper();
 
 		if (!helper) {
-			logger.error("[ShortcutClanImage] Clan image helper not found.");
+			this.scope.reportInstallation({
+				detail: "Steam’s announcement image helper wasn’t found.",
+				state: "unavailable",
+			});
 
 			return;
 		}
@@ -77,5 +78,7 @@ export class ShortcutClanImagePatch {
 		this.scope.add(
 			replacePatch(helper, "GenerateURLFromHashAndExtAndLang", rewrite),
 		);
+
+		this.scope.reportInstallation({ state: "installed" });
 	}
 }

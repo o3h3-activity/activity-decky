@@ -68,7 +68,11 @@ function invalidateShortcutGameplay(client: SteamQueryClient): void {
  * empty successful result; Steam has no playtime data for that local appid.
  */
 export class SteamFriendsGameplayPatcher {
-	private readonly scope = new LifetimeScope("FriendsGameplay");
+	private readonly scope = new LifetimeScope(
+		"FriendsGameplay",
+		"friendsGameplay",
+	);
+
 	private readonly games: Games;
 	private readonly virtualFriendPatcher: VirtualFriendPatcher;
 
@@ -90,7 +94,11 @@ export class SteamFriendsGameplayPatcher {
 		);
 
 		if (!service) {
-			logger.error("[FriendsGameplay] Player service unavailable.");
+			this.scope.reportInstallation({
+				detail: "Steam’s Player service wasn’t found.",
+				state: "unavailable",
+			});
+
 			this.unMount();
 
 			return;
@@ -100,16 +108,19 @@ export class SteamFriendsGameplayPatcher {
 
 		if (client) {
 			this.scope.addDisposer(() => invalidateShortcutGameplay(client));
-		} else {
-			logger.error(
-				"[FriendsGameplay] QueryClient not found; cached gameplay info expires after one hour.",
-			);
 		}
 
 		this.patchGetFriendsGameplayInfo(service);
 
 		if (client) {
 			invalidateShortcutGameplay(client);
+			this.scope.reportInstallation({ state: "installed" });
+		} else {
+			this.scope.reportInstallation({
+				detail:
+					"Steam’s query client wasn’t found, so cached playtime may stay stale for up to an hour.",
+				state: "degraded",
+			});
 		}
 	}
 

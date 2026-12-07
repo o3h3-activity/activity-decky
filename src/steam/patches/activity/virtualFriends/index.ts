@@ -9,7 +9,6 @@ import {
 import type { FriendState, SteamFriendStore } from "@typings/friendStore";
 import type { ActivityFriend } from "@typings/virtualFriend";
 import { isObjectLike } from "@utils/isObjectLike";
-import logger from "@utils/logger";
 import { getAccountId, isSteamId, parseSteamId } from "../steamId";
 import { createActivityFriendState } from "./friendState";
 
@@ -29,7 +28,11 @@ function isFriendState(value: unknown): value is FriendState {
  * user's details are returned without adding them to the Steam friends list.
  */
 export class VirtualFriendPatcher {
-	private readonly scope = new LifetimeScope("ActivityFriends");
+	private readonly scope = new LifetimeScope(
+		"ActivityFriends",
+		"activityAuthors",
+	);
+
 	private readonly friendsByAccountId = new Map<number, ActivityFriend>();
 	private readonly friendsBySteamId = new Map<string, ActivityFriend>();
 	private installed = false;
@@ -77,7 +80,11 @@ export class VirtualFriendPatcher {
 		);
 
 		if (!friendStore) {
-			logger.error("[ActivityFriends] Friend store not found.");
+			this.scope.reportInstallation({
+				detail: "Steam’s friend store wasn’t found.",
+				state: "unavailable",
+			});
+
 			this.unMount();
 
 			return;
@@ -85,6 +92,7 @@ export class VirtualFriendPatcher {
 
 		this.patchFriendState(friendStore);
 		this.installed = true;
+		this.scope.reportInstallation({ state: "installed" });
 	}
 
 	private patchFriendState(friendStore: SteamFriendStore): void {

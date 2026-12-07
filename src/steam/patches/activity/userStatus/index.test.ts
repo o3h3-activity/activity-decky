@@ -1,10 +1,10 @@
 import type { getActivityUser } from "@api/account";
 import type { deleteComment, postComment } from "@api/activity";
-import type {
-	afterPatch,
-	callOriginal,
+import {
+	type afterPatch,
+	type callOriginal,
 	findModuleExport,
-	replacePatch,
+	type replacePatch,
 } from "@decky/ui";
 import type { EResult } from "@decky/ui/dist/globals/steam-client/shared";
 import type { Games } from "@steam/games";
@@ -12,6 +12,8 @@ import { GameRelease } from "@steam/games/game";
 import type { AppActivityStore } from "@steam/proxy/appActivityStore";
 import type { AppStore } from "@steam/proxy/appStore";
 import type { PlayerService } from "@steam/proxy/playerService";
+import { steamIntegrationStore } from "@stores/steamIntegration";
+import { startTestIntegrationSession } from "@stores/steamIntegration.testing";
 import type { showErrorToast } from "@ui/toasts";
 import type logger from "@utils/logger";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -161,6 +163,95 @@ beforeEach(() => {
 });
 
 describe("UserStatusPatcher", () => {
+	it("keeps comment actions installed when Steam's delete modal manager is missing", async ({
+		onTestFinished,
+	}) => {
+		onTestFinished(startTestIntegrationSession());
+		mocks.getRelease.mockResolvedValue(
+			GameRelease.fromAnswer({
+				appId: APP_ID,
+				gameId: "game",
+				releaseId: "release",
+				releaseRevisionId: "revision",
+			}),
+		);
+
+		mocks.deleteComment.mockResolvedValue({
+			// oxlint-disable-next-line unicorn/no-null -- A successful delete has a null response body.
+			data: null,
+			ok: true,
+		});
+
+		const patcher = new UserStatusPatcher({
+			getRelease: mocks.getRelease,
+			isSupported: mocks.isSupported,
+		} as unknown as Games);
+
+		onTestFinished(() => patcher.unMount());
+
+		await vi.waitFor(() =>
+			expect(steamIntegrationStore.session.get()).toMatchObject({
+				statusActions: { state: "installed" },
+				statusDeleteConfirmation: {
+					detail: "Steam’s modal manager wasn’t found.",
+					state: "unavailable",
+				},
+			}),
+		);
+
+		patcher.register({
+			accountId: 1,
+			appId: APP_ID,
+			commentId: "comment",
+			ownedByCurrentUser: true,
+			postId: "post",
+			statusText: "Hello",
+			steamId: "steam",
+		});
+
+		await mocks.callbacks.get("DeletePostedStatus")?.([
+			undefined,
+			{
+				Body() {
+					return { postid: () => "post" };
+				},
+			},
+		]);
+
+		expect(mocks.deleteComment).toHaveBeenCalledExactlyOnceWith(
+			"game",
+			"release",
+			"revision",
+			"comment",
+		);
+	});
+
+	it("reports a synchronous delete confirmation installation failure", async ({
+		onTestFinished,
+	}) => {
+		onTestFinished(startTestIntegrationSession());
+		vi.mocked(findModuleExport).mockImplementationOnce(() => {
+			throw new Error("Steam internals");
+		});
+
+		const patcher = new UserStatusPatcher({
+			getRelease: mocks.getRelease,
+			isSupported: mocks.isSupported,
+		} as unknown as Games);
+
+		onTestFinished(() => patcher.unMount());
+
+		await vi.waitFor(() =>
+			expect(steamIntegrationStore.session.get()).toMatchObject({
+				statusActions: { state: "unavailable" },
+				statusDeleteConfirmation: {
+					detail: "Steam’s modal manager couldn’t be patched.",
+					state: "unavailable",
+				},
+			}),
+		);
+	});
+
 	it("passes unsupported shortcut posts through to Steam without calling Activity", async () => {
 		const patcher = new UserStatusPatcher({
 			getRelease: vi.fn<Games["getRelease"]>(),

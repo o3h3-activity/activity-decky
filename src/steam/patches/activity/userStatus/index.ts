@@ -137,7 +137,7 @@ function readPostedComment(value: unknown): ParsedComment | undefined {
  * registered comments keep Steam's original behavior.
  */
 export class UserStatusPatcher {
-	private readonly scope = new LifetimeScope("UserStatus");
+	private readonly scope = new LifetimeScope("UserStatus", "statusActions");
 	private readonly registry = new UserStatusRegistry();
 	private readonly deleteConfirmationModalPatcher = this.scope.track(
 		new UserStatusDeleteConfirmationModalPatcher(this.registry),
@@ -187,7 +187,11 @@ export class UserStatusPatcher {
 		);
 
 		if (!service) {
-			logger.error("[UserStatus] Player service not found.");
+			this.scope.reportInstallation({
+				detail: "Steam’s Player service wasn’t found.",
+				state: "unavailable",
+			});
+
 			this.unMount();
 
 			return;
@@ -196,6 +200,7 @@ export class UserStatusPatcher {
 		this.patchPlayerService(service);
 		this.deleteConfirmationModalPatcher.install();
 		this.installed = true;
+		this.scope.reportInstallation({ state: "installed" });
 	}
 
 	private patchPlayerService(service: SteamPlayerService): void {

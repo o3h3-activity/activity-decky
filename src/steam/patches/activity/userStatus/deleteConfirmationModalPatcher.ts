@@ -115,7 +115,10 @@ function readDeleteConfirmationModal(
  */
 export class UserStatusDeleteConfirmationModalPatcher {
 	private readonly deleteModalClosers = new Map<string, () => void>();
-	private readonly scope = new LifetimeScope("UserStatus/DeleteModal");
+	private readonly scope = new LifetimeScope(
+		"UserStatus/DeleteModal",
+		"statusDeleteConfirmation",
+	);
 
 	constructor(private readonly registry: UserStatusRegistry) {
 		this.scope.addDisposer(() => {
@@ -124,6 +127,20 @@ export class UserStatusDeleteConfirmationModalPatcher {
 	}
 
 	install(): void {
+		try {
+			this.patchModalManager();
+		} catch (error) {
+			// The owner's guarded install logs the error itself.
+			this.scope.reportInstallation({
+				detail: "Steam’s modal manager couldn’t be patched.",
+				state: "unavailable",
+			});
+
+			throw error;
+		}
+	}
+
+	private patchModalManager(): void {
 		const discoveredConstructor: unknown = findModuleExport(
 			isModalManagerConstructor,
 		);
@@ -134,9 +151,10 @@ export class UserStatusDeleteConfirmationModalPatcher {
 			: undefined;
 
 		if (!modalManagerConstructor) {
-			logger.error(
-				"[UserStatus] Steam modal manager not found; successful deletions may leave their confirmation modal open.",
-			);
+			this.scope.reportInstallation({
+				detail: "Steam’s modal manager wasn’t found.",
+				state: "unavailable",
+			});
 
 			return;
 		}
@@ -166,6 +184,8 @@ export class UserStatusDeleteConfirmationModalPatcher {
 				},
 			),
 		);
+
+		this.scope.reportInstallation({ state: "installed" });
 	}
 
 	close(postId: string): void {
