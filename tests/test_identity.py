@@ -250,6 +250,47 @@ class GameIdentityBatchTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(len(logs.records), 3)
 
+    async def test_rom_changed_while_identified_is_identified_again(self) -> None:
+        """Do not return or cache an identity read from a ROM still being written."""
+        rom = self.path / "game.iso"
+        rom.write_bytes(b"disc")
+        identity = {
+            "platform": "ps1",
+            "identity_md5": "d" * 32,
+            "retroachievements_platform_id": 12,
+            "serial": None,
+        }
+        calls: list[str] = []
+
+        def game_info(path: str) -> object:
+            """Finish copying the ROM while the first native hash runs."""
+            calls.append(path)
+            if len(calls) == 1:
+                rom.write_bytes(b"disc, fully copied")
+            return identity
+
+        plugin = activity_main.Plugin()
+        request: list[object] = [{"appId": 1, "path": str(rom)}]
+        with patch.object(GameAnatomyNativeOperations, "load") as load:
+            load.return_value.game_info.side_effect = game_info
+            changed = await plugin.get_game_identities(request)
+            settled = await plugin.get_game_identities(request)
+
+        self.assertEqual(changed, [])
+        self.assertEqual(
+            settled,
+            [
+                {
+                    "appId": 1,
+                    "platform": "ps1",
+                    "game_identity_md5": "d" * 32,
+                    "rcheevos_id": 12,
+                    "serial": None,
+                }
+            ],
+        )
+        self.assertEqual(calls, [str(rom), str(rom)])
+
     async def test_empty_batch_skips_native_import(self) -> None:
         """Do not load the extension when no input can reach it."""
         plugin = activity_main.Plugin()

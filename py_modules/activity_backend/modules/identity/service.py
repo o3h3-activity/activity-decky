@@ -203,6 +203,12 @@ class GameIdentityBatch:
             self._logger.info("game-anatomy cannot identify %s: %s", path, error)
             return IdentityLookup(None)
 
+        # The extension only detects growth; an in-place rewrite of the same size
+        # would yield an identity of mixed contents under the old metadata key.
+        if self._metadata_key(path) != key:
+            self._logger.info("ROM %s changed while being identified", path)
+            return IdentityLookup(None)
+
         identity = validated_identity(info)
         if identity is None:
             self._logger.error("game-anatomy returned invalid identity for %s", path)
