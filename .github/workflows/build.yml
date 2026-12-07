@@ -100,6 +100,7 @@ jobs:
         run: |
           python - <<'PY'
           import asyncio
+          import hashlib
           import logging
           import sys
           import tempfile
@@ -121,7 +122,6 @@ jobs:
               rom.write_bytes(b"\0PBP" + b"B" * 1020)
               assert identities.compute([{"appId": 42, "path": str(rom)}]) == [{
                   "appId": 42,
-                  "mode": "serial",
                   "platform": "psp",
                   "game_identity_md5": "67c125036bf47ede8ce642c05f304fb0",
                   "rcheevos_id": 41,
@@ -129,7 +129,31 @@ jobs:
               }]
               rom.write_bytes(b"NOPE")
               assert identities.compute([{"appId": 43, "path": str(rom)}]) == []
-              print("Packaged game-anatomy startup, hash and identity mapping passed")
+              cartridge = root / "game.nes"
+              payload = b"N" * 8192
+              image = b"NES\x1a" + bytes(12) + payload
+              cartridge.write_bytes(image)
+              assert identities.compute([{"appId": 44, "path": str(cartridge)}]) == [{
+                  "appId": 44,
+                  "platform": "nes",
+                  "game_identity_md5": hashlib.md5(payload).hexdigest(),
+                  "rcheevos_id": 7,
+                  "serial": None,
+                  "file_md5": hashlib.md5(image).hexdigest(),
+              }]
+              snes = root / "game.smc"
+              snes_payload = b"S" * 8192
+              snes_image = bytes(512) + snes_payload
+              snes.write_bytes(snes_image)
+              assert identities.compute([{"appId": 45, "path": str(snes)}]) == [{
+                  "appId": 45,
+                  "platform": "snes",
+                  "game_identity_md5": hashlib.md5(snes_payload).hexdigest(),
+                  "rcheevos_id": 3,
+                  "serial": None,
+                  "file_md5": hashlib.md5(snes_image).hexdigest(),
+              }]
+              print("Packaged game-anatomy startup, disc and cartridge identity mapping passed")
           PY
 
       - name: Prepare artifact contents
