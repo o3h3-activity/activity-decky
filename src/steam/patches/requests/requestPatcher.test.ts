@@ -75,6 +75,8 @@ const unsupportedGames = {
 } as unknown as Games;
 
 function createPatcher(games: Games = supportedGames): SteamAjaxRequestPatcher {
+	vi.stubGlobal("window", { steamAjaxRequest: { get: mocks.original } });
+
 	return new SteamAjaxRequestPatcher(
 		[
 			{
@@ -82,7 +84,6 @@ function createPatcher(games: Games = supportedGames): SteamAjaxRequestPatcher {
 				resolve: mocks.resolve,
 			},
 		],
-		{ get: mocks.original } as never,
 		{ has: () => false } as never,
 		games,
 	);

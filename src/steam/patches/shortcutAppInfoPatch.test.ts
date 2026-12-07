@@ -1,4 +1,6 @@
 import type { Games } from "@steam/games";
+import { steamIntegrationStore } from "@stores/steamIntegration";
+import { startTestIntegrationSession } from "@stores/steamIntegration.testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionPatches } from ".";
 
@@ -97,14 +99,6 @@ vi.mock(
 				getAnyAvailableAppOverview: () => ({}),
 				isAppShortcut: mocks.isAppShortcut,
 			},
-		}) as never,
-);
-
-vi.mock(
-	import("@steam/proxy/steamAjaxRequest"),
-	() =>
-		({
-			SteamAjaxRequest: { getSteamAjaxRequest: () => undefined },
 		}) as never,
 );
 
@@ -219,6 +213,18 @@ describe("session shortcut app-info suppression without OverviewPatch", () => {
 		await expect(
 			mocks.appInfoStore.QueueAppInfoRequest(mocks.SUPPORTED_SHORTCUT_ID),
 		).resolves.toBe("original");
+	});
+
+	it("reports installed app details while OverviewPatch is unavailable", async ({
+		onTestFinished,
+	}) => {
+		onTestFinished(startTestIntegrationSession());
+		await session.mount();
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(steamIntegrationStore.session.get()).toStrictEqual({
+			shortcutAppDetails: { state: "installed" },
+		});
 	});
 
 	it("waits for appDetailsStore before discovery", async () => {

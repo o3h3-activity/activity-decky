@@ -2,9 +2,7 @@ import { RetroAchievements } from "@steam/achievements/retroAchievements";
 import type { Games } from "@steam/games";
 import { LifetimeScope } from "@steam/lifetimeScope";
 import { AppStore } from "@steam/proxy/appStore";
-import { SteamAjaxRequest } from "@steam/proxy/steamAjaxRequest";
 import type { SessionResource } from "@steam/sessionLifecycle";
-import logger from "@utils/logger";
 import { waitFor } from "@utils/waitFor";
 import { isNil } from "es-toolkit";
 import { SteamActivityTabPatcher } from "./activity";
@@ -100,11 +98,7 @@ export class SessionPatches implements SessionResource {
 		const overviewPatch = this.scope.track(new OverviewPatch(this.games));
 
 		if (!overviewPatch.installed) {
-			logger.error(
-				"[SessionPatches] AppOverview patch unavailable; Activity and request redirects disabled.",
-			);
 			// Achievement patching has no dependency on shortcut Activity sections.
-
 			this.scope.track(
 				new SteamYourStuffAchievementsPatcher(achievementsProvider, this.games),
 			);
@@ -122,22 +116,13 @@ export class SessionPatches implements SessionResource {
 			),
 		);
 
-		const steamAjaxRequest = SteamAjaxRequest.getSteamAjaxRequest();
-
-		if (isNil(steamAjaxRequest)) {
-			logger.error(
-				"[SessionPatches] window.steamAjaxRequest unavailable; shared-client redirects disabled.",
-			);
-		} else {
-			this.scope.track(
-				new SteamAjaxRequestPatcher(
-					STEAM_AJAX_REDIRECT_ROUTES,
-					steamAjaxRequest,
-					shortcutClans,
-					this.games,
-				),
-			);
-		}
+		this.scope.track(
+			new SteamAjaxRequestPatcher(
+				STEAM_AJAX_REDIRECT_ROUTES,
+				shortcutClans,
+				this.games,
+			),
+		);
 
 		this.scope.track(
 			new SteamAxiosPatcher(AXIOS_REDIRECT_ROUTES, shortcutClans, this.games),

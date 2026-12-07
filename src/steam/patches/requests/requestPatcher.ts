@@ -3,6 +3,7 @@ import type { Games } from "@steam/games";
 import { LifetimeScope } from "@steam/lifetimeScope";
 import { isSupportedShortcut } from "@steam/patches/shortcutEligibility";
 import type { ShortcutClanRegistry } from "@steam/patches/shortcuts/clanIdentity";
+import type { SteamIntegrationId } from "@stores/steamIntegration";
 import type { SteamAjaxRequestConfig } from "@typings/steamAjaxRequest";
 import logger from "@utils/logger";
 import { isNil } from "es-toolkit";
@@ -31,6 +32,12 @@ export type MatchedRedirectRoute = {
 	url: string;
 };
 
+/** Names a patcher in logs and in the Steam integration status. */
+type RequestPatcherIdentity = Readonly<{
+	integration: SteamIntegrationId;
+	owner: string;
+}>;
+
 /**
  * Decides whether a GET request can be answered by Activity.
  *
@@ -48,17 +55,19 @@ export type MatchedRedirectRoute = {
  * Decky RPCs cannot be stopped once sent, so late results are discarded.
  */
 export abstract class SteamRequestPatcher {
+	protected readonly owner: string;
 	protected readonly scope: LifetimeScope;
 	private readonly routes: readonly RedirectRoute[];
 
 	protected constructor(
 		routes: readonly RedirectRoute[],
-		protected readonly owner: string,
+		{ integration, owner }: RequestPatcherIdentity,
 		private readonly shortcutClans: ShortcutClanRegistry,
 		private readonly games: Games,
 	) {
 		this.routes = routes;
-		this.scope = new LifetimeScope(owner);
+		this.owner = owner;
+		this.scope = new LifetimeScope(owner, integration);
 	}
 
 	/** Pass through matching failures unless the Steam session has ended. */

@@ -18,7 +18,12 @@ export class SteamFetchPatcher extends SteamRequestPatcher {
 		shortcutClans: ShortcutClanRegistry,
 		games: Games,
 	) {
-		super(routes, "SteamFetchPatcher", shortcutClans, games);
+		super(
+			routes,
+			{ integration: "announcementLookups", owner: "SteamFetchPatcher" },
+			shortcutClans,
+			games,
+		);
 
 		this.patchFetch();
 	}
@@ -69,5 +74,7 @@ export class SteamFetchPatcher extends SteamRequestPatcher {
 				window.fetch = originalFetch;
 			}
 		});
+
+		this.scope.reportInstallation({ state: "installed" });
 	}
 }

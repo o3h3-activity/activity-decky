@@ -6,6 +6,8 @@ import {
 import type { Games } from "@steam/games";
 import { LifetimeScope } from "@steam/lifetimeScope";
 import { AppStore } from "@steam/proxy/appStore";
+import type { DependencyLookup } from "@steam/waitForDependency";
+import { STEAM_PATCH_INSTALL_FAILED } from "@stores/steamIntegration";
 import type { AppOverviewPrototype } from "@typings/appStore";
 import logger from "@utils/logger";
 import { isNil } from "es-toolkit";
@@ -41,12 +43,13 @@ export class OverviewPatch {
 
 	readonly installed: boolean;
 
-	private readonly scope = new LifetimeScope("Overview");
+	private readonly scope = new LifetimeScope("Overview", "shortcutTabs");
 
 	constructor(private readonly games: Games) {
 		try {
 			this.installed = this.mount();
 		} catch (error: unknown) {
+			this.scope.reportInstallation(STEAM_PATCH_INSTALL_FAILED);
 			this.unMount();
 
 			throw error;
@@ -56,24 +59,30 @@ export class OverviewPatch {
 	private mount(): boolean {
 		const appOverviewProto = OverviewPatch.getAppOverviewProto();
 
-		if (isNil(appOverviewProto)) {
+		if ("missing" in appOverviewProto) {
+			this.scope.reportInstallation({
+				detail: `Missing from Steam: ${appOverviewProto.missing.join(", ")}.`,
+				state: "unavailable",
+			});
+
 			return false;
 		}
 
-		this.patchBIsModOrShortcut(appOverviewProto);
-		this.patchGetGameID(appOverviewProto);
-		this.patchGetPrimaryAppID(appOverviewProto);
+		this.patchBIsModOrShortcut(appOverviewProto.found);
+		this.patchGetGameID(appOverviewProto.found);
+		this.patchGetPrimaryAppID(appOverviewProto.found);
 		this.patchGetIconURLForApp();
-		this.patchGetPreservedState(appOverviewProto);
+		this.patchGetPreservedState(appOverviewProto.found);
+		this.scope.reportInstallation({ state: "installed" });
 
 		return true;
 	}
 
-	public static getAppOverviewProto(): Nullable<AppOverviewPrototype> {
+	public static getAppOverviewProto(): DependencyLookup<AppOverviewPrototype> {
 		const anyAvailableAppOverview = AppStore.getAnyAvailableAppOverview();
 
 		if (isNil(anyAvailableAppOverview)) {
-			return undefined;
+			return { missing: ["app overview"] };
 		}
 
 		const proto = Object.getPrototypeOf(
@@ -81,27 +90,29 @@ export class OverviewPatch {
 		) as null | Partial<AppOverviewPrototype>;
 
 		if (isNil(proto)) {
-			return undefined;
+			return { missing: ["AppOverview prototype"] };
 		}
 
-		const missingMethods = [
-			["BIsModOrShortcut", proto.BIsModOrShortcut],
-			["GetGameID", proto.GetGameID],
-			["GetPrimaryAppID", proto.GetPrimaryAppID],
-			["GetPreservedState", proto.GetPreservedState],
-		].flatMap(([method, value]) =>
+		const missingMethods = (
+			[
+				["BIsModOrShortcut", proto.BIsModOrShortcut],
+				["GetGameID", proto.GetGameID],
+				["GetPrimaryAppID", proto.GetPrimaryAppID],
+				["GetPreservedState", proto.GetPreservedState],
+			] as const
+		).flatMap(([method, value]) =>
 			typeof value === "function" ? [] : [method],
 		);
 
 		if (missingMethods.length > 0) {
-			return undefined;
+			return { missing: missingMethods };
 		}
 
 		logger.debug(
 			`\`AppOverview\` proto located. AppId used: \`${anyAvailableAppOverview.appid}\`.`,
 		);
 
-		return proto as AppOverviewPrototype;
+		return { found: proto as AppOverviewPrototype };
 	}
 
 	private patchBIsModOrShortcut(proto: AppOverviewPrototype): void {

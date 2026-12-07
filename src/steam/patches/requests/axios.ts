@@ -59,7 +59,12 @@ export class SteamAxiosPatcher extends SteamRequestPatcher {
 		shortcutClans: ShortcutClanRegistry,
 		games: Games,
 	) {
-		super(routes, "SteamAxiosPatcher", shortcutClans, games);
+		super(
+			routes,
+			{ integration: "announcementRequests", owner: "SteamAxiosPatcher" },
+			shortcutClans,
+			games,
+		);
 
 		this.patchAxios();
 	}
@@ -68,7 +73,10 @@ export class SteamAxiosPatcher extends SteamRequestPatcher {
 		const axios = findModule(isAxiosLike) as AxiosLike | undefined;
 
 		if (isNil(axios)) {
-			logger.error(`[${this.owner}] axios module not found`);
+			this.scope.reportInstallation({
+				detail: "Steam’s announcement request client wasn’t found.",
+				state: "unavailable",
+			});
 
 			return;
 		}
@@ -82,5 +90,7 @@ export class SteamAxiosPatcher extends SteamRequestPatcher {
 			status: 200,
 			statusText: "OK",
 		}));
+
+		this.scope.reportInstallation({ state: "installed" });
 	}
 }

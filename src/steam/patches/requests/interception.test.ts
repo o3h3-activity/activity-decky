@@ -431,7 +431,7 @@ class FormattedRequestPatcher extends SteamRequestPatcher {
 	) {
 		super(
 			[SteamPartnerEventRoute],
-			"FormattedRequestPatcher",
+			{ integration: "announcementRequests", owner: "FormattedRequestPatcher" },
 			{ has: () => false } as unknown as ShortcutClanRegistry,
 			{ isSupported: () => true } as unknown as Games,
 		);

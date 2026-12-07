@@ -7,7 +7,6 @@ import {
 	DEPENDENCY_READY_TIMEOUT_MS,
 	waitForDependency,
 } from "@steam/waitForDependency";
-import logger from "@utils/logger";
 import { isSupportedShortcut } from "./shortcutEligibility";
 
 /**
@@ -25,7 +24,10 @@ import { isSupportedShortcut } from "./shortcutEligibility";
  * remain unchanged. This patch does not depend on `OverviewPatch`.
  */
 export class ShortcutAppInfoPatch {
-	private readonly scope = new LifetimeScope("ShortcutAppInfo");
+	private readonly scope = new LifetimeScope(
+		"ShortcutAppInfo",
+		"shortcutAppDetails",
+	);
 
 	constructor(private readonly games: Games) {
 		this.scope.installGuarded(() => this.installPatches());
@@ -44,9 +46,10 @@ export class ShortcutAppInfoPatch {
 		);
 
 		if (!store) {
-			logger.error(
-				"[ShortcutAppInfo] `window.appDetailsStore` never appeared. Patch NOT installed.",
-			);
+			this.scope.reportInstallation({
+				detail: "Steam’s app details store wasn’t found.",
+				state: "unavailable",
+			});
 
 			this.unMount();
 
@@ -56,9 +59,10 @@ export class ShortcutAppInfoPatch {
 		const appInfoStore = AppInfoStore.getAppInfoStore();
 
 		if (!appInfoStore) {
-			logger.error(
-				"[ShortcutAppInfo] AppInfoStore not found. Shortcut app info requests unpatched.",
-			);
+			this.scope.reportInstallation({
+				detail: "Steam’s app info request queue wasn’t found.",
+				state: "unavailable",
+			});
 
 			return;
 		}
@@ -74,5 +78,7 @@ export class ShortcutAppInfoPatch {
 				return Promise.resolve();
 			}),
 		);
+
+		this.scope.reportInstallation({ state: "installed" });
 	}
 }
