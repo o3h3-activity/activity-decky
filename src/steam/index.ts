@@ -1,5 +1,6 @@
 import type { Events } from "@events";
 import { provideGameSync } from "@stores/gameSync";
+import { startSteamIntegrationSession } from "@stores/steamIntegration";
 import type { Emitter } from "nanoevents";
 import { Games } from "./games";
 import { LifetimeScope } from "./lifetimeScope";
@@ -23,6 +24,7 @@ export class Steam {
 
 		return {
 			async mount(): Promise<void> {
+				startSteamIntegrationSession(scope.signal);
 				playTime.mount();
 				await games.mount();
 
