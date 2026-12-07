@@ -44,6 +44,7 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             wall_clock=lambda: self.now,
         )
         self.identity = {
+            "appId": 1,
             "platform": "ps1",
             "game_identity_md5": "a" * 32,
             "rcheevos_id": 12,
@@ -56,8 +57,8 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         }
 
     def answer(self) -> dict[str, object]:
-        """Return the RPC answer associated with this test's native hash."""
-        return {"gameIdentityMd5": "a" * 32, **self.catalog}
+        """Return the RPC answer associated with this test's shortcut."""
+        return {"appId": 1, **self.catalog}
 
     async def test_positive_cache_refreshes_ids_at_exactly_four_hours(self) -> None:
         """Cache hits do not extend TTL, which also survives a client restart."""
@@ -93,7 +94,7 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(first, [self.answer()])
         self.assertEqual(cached, first)
-        self.assertEqual(renewed, [{"gameIdentityMd5": "a" * 32, **updated_catalog}])
+        self.assertEqual(renewed, [{"appId": 1, **updated_catalog}])
         self.assertEqual(cached_renewal, renewed)
         self.assertEqual(request.call_count, 2)
 
@@ -123,15 +124,63 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                         ]
                     )
 
-                self.assertEqual(
-                    result, [{**self.catalog, "gameIdentityMd5": "A" * 32}]
-                )
+                self.assertEqual(result, [self.answer()])
                 request.assert_called_once_with(
                     "https://activity.o3h3.com/api/v1/game-recognition",
                     method="POST",
                     body={"hash": "a" * 32, "platform": slug, "serial": "SLUS-00402"},
                     bearer_token=self.token,
                 )
+
+    async def test_cartridge_evidence_is_exact_and_scoped_by_platform(self) -> None:
+        """Look up each distinct platform/file pair and give aliases the same answer."""
+        nes = {**self.identity, "platform": "nes", "serial": None, "file_md5": "A" * 32}
+        snes = {**nes, "appId": 2, "platform": "snes"}
+        variant = {**nes, "appId": 3, "file_md5": "b" * 32}
+        alias = {**nes, "appId": 4}
+        missing_hash = {**nes, "appId": 5, "file_md5": None}
+        snes_catalog = {**self.catalog, "releaseRevisionId": "snes-revision"}
+        miss = {
+            "appId": 3,
+            "gameId": None,
+            "releaseId": None,
+            "releaseRevisionId": None,
+        }
+        self.settings().update(
+            {"gameRecognitions": {"a" * 32: {**self.catalog, "checkedAt": self.now}}}
+        )
+
+        with patch.object(
+            activity_api,
+            "request_json_status",
+            side_effect=[
+                HttpJsonResponse(200, self.catalog, 0),
+                HttpJsonResponse(200, snes_catalog, 0),
+                HttpJsonResponse(404, {}, 0),
+            ],
+        ) as request:
+            cartridge_ids = [nes, snes, variant, alias, missing_hash]
+            recognized = await self.client.recognize(cartridge_ids)
+            cached = await self.client.recognize(cartridge_ids)
+
+        self.assertEqual(
+            recognized,
+            [
+                self.answer(),
+                {**self.answer(), "appId": 4},
+                {"appId": 2, **snes_catalog},
+                miss,
+            ],
+        )
+        self.assertEqual(cached, recognized)
+        self.assertEqual(
+            [call.kwargs["body"] for call in request.call_args_list],
+            [
+                {"fileHash": "a" * 32, "platform": "nes-famicom"},
+                {"fileHash": "a" * 32, "platform": "snes-super-famicom"},
+                {"fileHash": "b" * 32, "platform": "nes-famicom"},
+            ],
+        )
 
     async def test_recognition_reads_seeded_complete_cache_entry(self) -> None:
         """Fresh persisted answers can identify media without a usable serial."""
@@ -226,7 +275,7 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             first,
             [
                 {
-                    "gameIdentityMd5": "a" * 32,
+                    "appId": 1,
                     "gameId": None,
                     "releaseId": None,
                     "releaseRevisionId": None,
@@ -324,8 +373,8 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         """Pause the batch for Retry-After, preserving positives during the pause."""
-        second = {**self.identity, "game_identity_md5": "b" * 32}
-        third = {**self.identity, "game_identity_md5": "c" * 32}
+        second = {**self.identity, "appId": 2, "game_identity_md5": "b" * 32}
+        third = {**self.identity, "appId": 3, "game_identity_md5": "c" * 32}
         for status, retry_after, pause in ((429, 30, 60), (503, 90, 90)):
             with self.subTest(status=status):
                 self.settings().update(
@@ -350,7 +399,7 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                     )
                     self.now += 1
                     renewed = await self.client.recognize([self.identity])
-                cached_second = [{**self.answer(), "gameIdentityMd5": "b" * 32}]
+                cached_second = [{**self.answer(), "appId": 2}]
                 self.assertEqual(first, cached_second)
                 self.assertEqual(blocked, cached_second)
                 self.assertEqual(renewed, [self.answer()])
@@ -364,7 +413,10 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             return_value=HttpJsonResponse(401, {}, 0),
         ) as request:
             result = await self.client.recognize(
-                [self.identity, {**self.identity, "game_identity_md5": "b" * 32}]
+                [
+                    self.identity,
+                    {**self.identity, "appId": 2, "game_identity_md5": "b" * 32},
+                ]
             )
 
         self.assertEqual(result, [])
@@ -373,7 +425,7 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
 
     async def test_unreachable_catalog_stops_the_batch_without_caching(self) -> None:
         """An outage costs one request timeout, and leaves every identity retryable."""
-        second = {**self.identity, "game_identity_md5": "b" * 32}
+        second = {**self.identity, "appId": 2, "game_identity_md5": "b" * 32}
         with patch.object(
             activity_api,
             "request_json_status",
@@ -407,7 +459,10 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         ) as request:
             pending = asyncio.create_task(
                 self.client.recognize(
-                    [self.identity, {**self.identity, "game_identity_md5": "b" * 32}]
+                    [
+                        self.identity,
+                        {**self.identity, "appId": 2, "game_identity_md5": "b" * 32},
+                    ]
                 )
             )
             await started.wait()

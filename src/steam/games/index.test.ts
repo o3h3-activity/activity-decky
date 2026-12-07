@@ -48,7 +48,7 @@ import { RomIdentity } from "./game";
 import { Identity } from "./identity";
 import { Games } from "./index";
 
-type CatalogAnswer = Omit<GameRecognitionResult, "gameIdentityMd5">;
+type CatalogAnswer = Omit<GameRecognitionResult, "appId">;
 
 const ICO_ID = 10;
 const FINAL_FANTASY_ID = 11;
@@ -102,18 +102,16 @@ function answerForIco(
 	answer: CatalogAnswer,
 ): (identities: GameIdentityResult[]) => Promise<GameRecognitionResult[]> {
 	return async (identities) =>
-		identities.flatMap(({ game_identity_md5 }) =>
-			game_identity_md5 === ICO_MD5
-				? [{ gameIdentityMd5: game_identity_md5, ...answer }]
-				: [],
+		identities.flatMap(({ appId, game_identity_md5 }) =>
+			game_identity_md5 === ICO_MD5 ? [{ appId, ...answer }] : [],
 		);
 }
 
 async function answerAll(
 	identities: GameIdentityResult[],
 ): Promise<GameRecognitionResult[]> {
-	return identities.map(({ game_identity_md5 }) => ({
-		gameIdentityMd5: game_identity_md5,
+	return identities.map(({ appId }) => ({
+		appId,
 		...ICO_RELEASE,
 	}));
 }
@@ -480,6 +478,46 @@ describe("Games.sync", () => {
 
 		return large;
 	}
+
+	it("keeps separate catalog releases for cartridge files with the same RetroAchievements hash", async () => {
+		identity.shortcuts = [ICO_ID, FINAL_FANTASY_ID];
+		identity.locate.mockImplementation(async (appId) => `/roms/${appId}.nes`);
+		identity.identify.mockImplementation(async (games) =>
+			games.map((game) =>
+				game.identifiedAs(
+					RomIdentity.fromResult({
+						appId: game.appId,
+						file_md5: `${game.appId}`.padStart(ICO_MD5.length, "0"),
+						game_identity_md5: ICO_MD5,
+						platform: "nes",
+						rcheevos_id: 7,
+						// oxlint-disable-next-line unicorn/no-null -- Cartridge ROMs do not have a disc serial.
+						serial: null,
+					}),
+				),
+			),
+		);
+
+		mocks.batches.mockImplementation(async (identities) =>
+			identities.map(({ appId, file_md5 }) => ({
+				...ICO_RELEASE,
+				appId,
+				releaseRevisionId: file_md5 ?? "missing-checksum",
+			})),
+		);
+
+		const games = new Games(identity);
+
+		await games.sync();
+
+		await expect(games.getRelease(ICO_ID)).resolves.toMatchObject({
+			revisionId: `${ICO_ID}`.padStart(ICO_MD5.length, "0"),
+		});
+
+		await expect(games.getRelease(FINAL_FANTASY_ID)).resolves.toMatchObject({
+			revisionId: `${FINAL_FANTASY_ID}`.padStart(ICO_MD5.length, "0"),
+		});
+	});
 
 	it("sends every identified game in batches of at most 256, reporting each, then serves releases without asking again", async () => {
 		mocks.batches.mockImplementation(answerAll);

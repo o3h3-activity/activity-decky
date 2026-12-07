@@ -20,15 +20,18 @@ from ..recognition import (
 )
 
 if TYPE_CHECKING:
+    from activity_backend.identifiers import Platform
     from activity_backend.shared import ActivityTransport, Settings
 
 GAME_RECOGNITIONS_SETTING = "gameRecognitions"
 
 GAME_RECOGNITION_PATH = "/api/v1/game-recognition"
-CATALOG_PLATFORMS = {
+CATALOG_PLATFORMS: dict[Platform, str] = {
+    "nes": "nes-famicom",
     "ps1": "playstation",
     "ps2": "playstation-2",
     "psp": "playstation-portable",
+    "snes": "snes-super-famicom",
 }
 
 
@@ -111,14 +114,16 @@ class ActivityCatalogEndpoint(RecognitionEndpoint):
         self, identity: GameIdentity, token: str
     ) -> RecognitionEndpointResult:
         """Submit an identity and translate the endpoint response."""
+        body: dict[str, object] = {"platform": CATALOG_PLATFORMS[identity.platform]}
+        if identity.uses_file_hash:
+            body["fileHash"] = identity.checksum
+        else:
+            body["hash"] = identity.checksum
+            body["serial"] = identity.serial
         response = await self._transport.send(
             "POST",
             GAME_RECOGNITION_PATH,
-            body={
-                "hash": identity["game_identity_md5"].lower(),
-                "platform": CATALOG_PLATFORMS[identity["platform"]],
-                "serial": identity["serial"],
-            },
+            body=body,
             token=token,
         )
         if response is None:

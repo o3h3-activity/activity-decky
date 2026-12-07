@@ -6,11 +6,11 @@ import time
 from typing import TYPE_CHECKING, cast
 
 from .recognition import (
+    CatalogAnswer,
     GameIdentity,
     GameRecognition,
     RecognitionCacheEntry,
-    cached_recognition,
-    unique_identities,
+    group_identities,
 )
 
 if TYPE_CHECKING:
@@ -25,7 +25,7 @@ MINIMUM_RETRY_SECONDS = 60
 
 
 class GameRecognitionClient:
-    """Resolve native disc hashes to Activity catalog release revisions."""
+    """Resolve shortcut ROMs to Activity catalog release revisions."""
 
     def __init__(
         self,
@@ -53,44 +53,46 @@ class GameRecognitionClient:
         now = self._wall_clock()
         cache = self._cache.load()
         results: list[GameRecognition] = []
-        unresolved: list[GameIdentity] = []
-        for identity in unique_identities(cast("list[object]", identities)):
-            md5 = identity["game_identity_md5"]
-            cached = cached_recognition(md5, cache.get(md5), now)
-            if cached is not None:
-                results.append(cached)
-            elif identity["serial"] is not None and identity["serial"].strip():
-                unresolved.append(identity)
+        unresolved: list[tuple[str, GameIdentity, list[int]]] = []
+        for key, (identity, app_ids) in group_identities(
+            cast("list[object]", identities)
+        ).items():
+            cached = cache.get(key)
+            if cached is not None and cached.is_fresh(now):
+                results.extend(cached.for_app(app_id) for app_id in app_ids)
+            elif identity.uses_file_hash or identity.serial is not None:
+                unresolved.append((key, identity, app_ids))
         if now < self._blocked_until:
             return results
 
-        for identity in unresolved:
-            outcome, stop_batch = await self._recognize_one(identity, token)
+        for key, identity, app_ids in unresolved:
+            answer, stop_batch = await self._recognize_one(identity, token)
             if self._session.access_token() != token:
                 return []
-            if outcome is not None:
-                results.append(outcome)
-                self._save_recognition(outcome, self._wall_clock())
+            if answer is not None:
+                entry = self._save_recognition(key, answer)
+                results.extend(entry.for_app(app_id) for app_id in app_ids)
             if stop_batch:
                 break
         return results
 
     def _save_recognition(
-        self, recognition: GameRecognition, checked_at: float
-    ) -> None:
+        self, key: str, answer: CatalogAnswer
+    ) -> RecognitionCacheEntry:
         cache = self._cache.load()
         entry = RecognitionCacheEntry(
-            recognition["gameId"],
-            recognition["releaseId"],
-            recognition["releaseRevisionId"],
-            checked_at=checked_at,
+            answer.game_id,
+            answer.release_id,
+            answer.release_revision_id,
+            checked_at=self._wall_clock(),
         )
-        cache[recognition["gameIdentityMd5"]] = entry
+        cache[key] = entry
         self._cache.save(cache)
+        return entry
 
     async def _recognize_one(
         self, identity: GameIdentity, token: str
-    ) -> tuple[GameRecognition | None, bool]:
+    ) -> tuple[CatalogAnswer | None, bool]:
         response = await self._endpoint.recognize(identity, token)
         if response.kind == "unreachable":
             # Later identities would each wait out the same HTTP timeout.
@@ -110,15 +112,7 @@ class GameRecognitionClient:
         if response.kind == "unexpected":
             self._logger.error("Game recognition failed: HTTP %s", response.status)
             return None, False
-        return (
-            {
-                "gameIdentityMd5": identity["game_identity_md5"],
-                "gameId": response.game_id,
-                "releaseId": response.release_id,
-                "releaseRevisionId": response.release_revision_id,
-            },
-            False,
-        )
+        return response, False
 
 
 __all__ = ["GameRecognitionClient"]

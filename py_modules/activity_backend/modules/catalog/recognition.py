@@ -2,29 +2,48 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from typing import Literal, TypedDict, cast
 
+from activity_backend.identifiers import (
+    CARTRIDGE_PLATFORMS,
+    Platform,
+    is_md5,
+    is_platform,
+)
+
 RECOGNITION_CACHE_SECONDS = 4 * 60 * 60
-MD5_PATTERN = re.compile(r"[0-9a-fA-F]{32}")
 
 
 class GameRecognition(TypedDict):
-    """Catalog identity associated with one disc image hash."""
+    """Catalog identity resolved for one Steam shortcut."""
 
-    gameIdentityMd5: str
+    appId: int
     gameId: str | None
     releaseId: str | None
     releaseRevisionId: str | None
 
 
-class GameIdentity(TypedDict):
-    """Validated native disc identity mapped to a catalog recognition request."""
+@dataclass(frozen=True, slots=True)
+class GameIdentity:
+    """Validated recognition evidence for a Steam shortcut."""
 
-    game_identity_md5: str
-    platform: Literal["ps1", "ps2", "psp"]
+    app_id: int
+    platform: Platform
+    checksum: str
     serial: str | None
+
+    @property
+    def uses_file_hash(self) -> bool:
+        """Whether the checksum represents an exact standalone file."""
+        return self.platform in CARTRIDGE_PLATFORMS
+
+    @property
+    def cache_key(self) -> str:
+        """Namespace whole-file matches without invalidating cached disc answers."""
+        if self.uses_file_hash:
+            return f"file:{self.platform}:{self.checksum}"
+        return self.checksum
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,6 +63,22 @@ class RecognitionCacheEntry:
             and self.release_id is not None
             and self.release_revision_id is not None
         )
+
+    def is_fresh(self, now: float) -> bool:
+        """Whether the cached answer can still be used."""
+        return (
+            self.checked_at is not None
+            and now - self.checked_at < RECOGNITION_CACHE_SECONDS
+        )
+
+    def for_app(self, app_id: int) -> GameRecognition:
+        """Return the catalog answer for one shortcut."""
+        return {
+            "appId": app_id,
+            "gameId": self.game_id,
+            "releaseId": self.release_id if self.is_complete else None,
+            "releaseRevisionId": self.release_revision_id,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,53 +141,47 @@ RecognitionEndpointResult = (
 
 
 def valid_identity(value: object) -> GameIdentity | None:
-    """Return a valid native identity, excluding malformed RPC input."""
+    """Select exactly one evidence mode from an untrusted shortcut identity."""
     if not isinstance(value, dict):
         return None
     candidate = cast("dict[object, object]", value)
-    game_identity_md5 = candidate.get("game_identity_md5")
+    app_id = candidate.get("appId")
     platform = candidate.get("platform")
-    serial = candidate.get("serial")
-    if not (
-        isinstance(game_identity_md5, str)
-        and MD5_PATTERN.fullmatch(game_identity_md5)
-        and platform in {"ps1", "ps2", "psp"}
-        and (serial is None or isinstance(serial, str))
-    ):
+    if type(app_id) is not int or not is_platform(platform):
         return None
-    return {
-        "game_identity_md5": game_identity_md5,
-        "platform": cast("Literal['ps1', 'ps2', 'psp']", platform),
-        "serial": serial,
-    }
+
+    serial: str | None = None
+    if platform in CARTRIDGE_PLATFORMS:
+        checksum = candidate.get("file_md5")
+    else:
+        checksum = candidate.get("game_identity_md5")
+        raw_serial = candidate.get("serial")
+        if isinstance(raw_serial, str) and raw_serial.strip():
+            serial = raw_serial
+        elif raw_serial is not None and not isinstance(raw_serial, str):
+            return None
+
+    if not is_md5(checksum):
+        return None
+    return GameIdentity(app_id, platform, checksum.lower(), serial)
 
 
-def unique_identities(identities: list[object]) -> list[GameIdentity]:
-    """Keep the first valid identity for each native content hash."""
-    unique: list[GameIdentity] = []
-    seen: set[str] = set()
+def group_identities(
+    identities: list[object],
+) -> dict[str, tuple[GameIdentity, list[int]]]:
+    """Look up shared evidence only once and keep every shortcut that uses it."""
+    groups: dict[str, tuple[GameIdentity, list[int]]] = {}
     for raw_identity in identities:
         identity = valid_identity(raw_identity)
-        if identity is None or identity["game_identity_md5"] in seen:
+        if identity is None:
             continue
-        seen.add(identity["game_identity_md5"])
-        unique.append(identity)
-    return unique
-
-
-def cached_recognition(
-    md5: str, entry: RecognitionCacheEntry | None, now: float
-) -> GameRecognition | None:
-    """Return a still-fresh typed cache entry for one game identity hash."""
-    if (
-        entry is None
-        or entry.checked_at is None
-        or now - entry.checked_at >= RECOGNITION_CACHE_SECONDS
-    ):
-        return None
-    return {
-        "gameIdentityMd5": md5,
-        "gameId": entry.game_id,
-        "releaseId": entry.release_id if entry.is_complete else None,
-        "releaseRevisionId": entry.release_revision_id,
-    }
+        key = identity.cache_key
+        existing = groups.get(key)
+        if existing is None:
+            groups[key] = (identity, [identity.app_id])
+        else:
+            source, app_ids = existing
+            app_ids.append(identity.app_id)
+            if source.serial is None and identity.serial is not None:
+                groups[key] = (identity, app_ids)
+    return groups

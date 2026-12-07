@@ -8,20 +8,19 @@ export const RECOGNITION_BATCH_SIZE = 256;
 const BACKEND_REQUEST_TIMEOUT_MS = 10_000;
 
 /**
- * Catalog identity of one disc image. A 404 produces null IDs (cached by the backend for 24 hours).
- * Successful responses contain all three IDs; incomplete entries from older caches expire after
- * 24 hours so they can be resolved again.
+ * Catalog identity for one shortcut. A 404 produces null IDs (cached by the backend for four hours).
+ * Successful responses contain all three IDs; incomplete entries from older caches expire too.
  */
 export type GameRecognitionResult = {
+	appId: number;
 	gameId: null | string;
-	gameIdentityMd5: string;
 	releaseId: null | string;
 	releaseRevisionId: null | string;
 };
 
 /**
- * Identities missing from the result are unresolved for now: signed out, rate-limited, unreachable,
- * a malformed or failed recognition response, or media without a usable serial.
+ * Shortcuts missing from the results are unresolved for now: signed out, rate-limited, unreachable,
+ * a malformed or failed recognition response, or media without usable evidence.
  */
 export const recognizeGames = authorizationGate.guard(
 	"recognize_games",

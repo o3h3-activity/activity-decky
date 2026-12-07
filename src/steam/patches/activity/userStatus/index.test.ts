@@ -188,8 +188,8 @@ describe("UserStatusPatcher", () => {
 	it("does not delete a shortcut comment whose Activity release is unpublished", async () => {
 		mocks.getRelease.mockResolvedValue(
 			GameRelease.fromAnswer({
+				appId: APP_ID,
 				gameId: "game",
-				gameIdentityMd5: "0123456789abcdef0123456789abcdef",
 				// oxlint-disable-next-line unicorn/no-null -- The catalog reports an unpublished release as null.
 				releaseId: null,
 				releaseRevisionId: "revision",

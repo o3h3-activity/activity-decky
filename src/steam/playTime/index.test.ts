@@ -86,8 +86,8 @@ const rom = RomIdentity.fromResult({
 });
 const romGame = unidentifiedGame.identifiedAs(rom);
 const release = GameRelease.fromAnswer({
+	appId: interval.appId,
 	gameId: "game",
-	gameIdentityMd5: rom.md5,
 	releaseId: "release",
 	releaseRevisionId: "revision",
 });

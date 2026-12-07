@@ -14,7 +14,7 @@ export class RomIdentity {
 		return new RomIdentity(result);
 	}
 
-	/** Disc fingerprint; also the hash RetroAchievements resolves its game id from. */
+	/** ROM identity hash used by RetroAchievements. */
 	get md5(): string {
 		return this.result.game_identity_md5;
 	}
@@ -46,7 +46,7 @@ export class GameRelease {
 		readonly releaseId: string | undefined,
 	) {}
 
-	/** `undefined` when the catalog definitively does not know the disc. */
+	/** `undefined` when the catalog definitively does not know the ROM. */
 	static fromAnswer({
 		gameId,
 		releaseId,
@@ -96,11 +96,9 @@ export class Game {
 		return new Game(this.appId, this.romPath, rom, "unasked");
 	}
 
-	/** Applies the catalog's answer for this disc; without one the game still awaits recognition. */
+	/** Applies the catalog's answer for this shortcut; without one it still awaits recognition. */
 	answeredBy(answers: readonly GameRecognitionResult[]): Game {
-		const answer = answers.find(
-			({ gameIdentityMd5 }) => gameIdentityMd5 === this.rom?.md5,
-		);
+		const answer = answers.find(({ appId }) => appId === this.appId);
 
 		if (isNil(answer)) {
 			return this;
