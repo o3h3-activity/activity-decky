@@ -48,12 +48,12 @@ class SettingsRecognitionCache(RecognitionCache):
             return {}
         serialized_cache = cast("dict[object, object]", raw_cache)
         cache: dict[str, RecognitionCacheEntry] = {}
-        for md5, raw_entry in serialized_cache.items():
-            if not isinstance(md5, str):
+        for key, raw_entry in serialized_cache.items():
+            if not isinstance(key, str):
                 continue
             entry = self._decode_entry(raw_entry)
             if entry is not None:
-                cache[md5] = entry
+                cache[key] = entry
         return cache
 
     def save(self, cache: dict[str, RecognitionCacheEntry]) -> None:
@@ -61,7 +61,7 @@ class SettingsRecognitionCache(RecognitionCache):
         self._settings.update(
             {
                 GAME_RECOGNITIONS_SETTING: {
-                    md5: self._encode_entry(entry) for md5, entry in cache.items()
+                    key: self._encode_entry(entry) for key, entry in cache.items()
                 }
             }
         )

@@ -79,12 +79,18 @@ class GameRecognitionClient:
     def _save_recognition(
         self, key: str, answer: CatalogAnswer
     ) -> RecognitionCacheEntry:
-        cache = self._cache.load()
+        """Persist one answer, dropping entries that can no longer be served."""
+        checked_at = self._wall_clock()
+        cache = {
+            cached_key: cached
+            for cached_key, cached in self._cache.load().items()
+            if cached.is_fresh(checked_at)
+        }
         entry = RecognitionCacheEntry(
             answer.game_id,
             answer.release_id,
             answer.release_revision_id,
-            checked_at=self._wall_clock(),
+            checked_at=checked_at,
         )
         cache[key] = entry
         self._cache.save(cache)

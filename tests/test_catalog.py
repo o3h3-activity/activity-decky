@@ -98,6 +98,28 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cached_renewal, renewed)
         self.assertEqual(request.call_count, 2)
 
+    async def test_saving_an_answer_drops_expired_cache_entries(self) -> None:
+        """Answers past the four-hour TTL are never served, so they are not kept."""
+        self.settings().update(
+            {
+                "gameRecognitions": {
+                    "b" * 32: {**self.catalog, "checkedAt": self.now - 14_400},
+                    "c" * 32: {**self.catalog, "checkedAt": self.now - 14_399},
+                }
+            }
+        )
+        with patch.object(
+            activity_api,
+            "request_json_status",
+            return_value=HttpJsonResponse(200, self.catalog, 0),
+        ):
+            _ = await self.client.recognize([self.identity])
+
+        self.assertEqual(
+            set(SettingsRecognitionCache(self.settings()).load()),
+            {"a" * 32, "c" * 32},
+        )
+
     async def test_recognition_sends_lowercase_hash_catalog_platform_and_serial(
         self,
     ) -> None:
