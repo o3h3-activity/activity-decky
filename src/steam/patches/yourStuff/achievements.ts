@@ -172,6 +172,8 @@ export class SteamYourStuffAchievementsPatcher {
 			);
 		}
 
+		this.patchAchievementIconUrls();
+
 		const queryClient = this.getNativeQueryClient();
 
 		if (queryClient) {
@@ -202,6 +204,40 @@ export class SteamYourStuffAchievementsPatcher {
 							"Steam’s native achievement service wasn’t found, so only the achievement summary is patched.",
 						state: "degraded",
 					},
+		);
+	}
+
+	/**
+	 * Steam resolves schema icons after reading the query cache. Its gamepad
+	 * URL builder treats every icon as a filename, even absolute badge URLs.
+	 */
+	private patchAchievementIconUrls(): void {
+		const store = window.urlStore;
+
+		if (
+			!store ||
+			!("BuildCachedAchievementIconURL" in store) ||
+			typeof store.BuildCachedAchievementIconURL !== "function"
+		) {
+			logger.error(
+				"[Achievements] Steam achievement icon URL builder not found.",
+			);
+
+			return;
+		}
+
+		this.scope.add(
+			replacePatch(
+				store,
+				"BuildCachedAchievementIconURL",
+				([appId, icon]: unknown[]) =>
+					typeof icon === "string" &&
+					icon.startsWith("https://") &&
+					typeof appId === "number" &&
+					isSupportedShortcut(this.games, appId)
+						? icon
+						: callOriginal,
+			),
 		);
 	}
 

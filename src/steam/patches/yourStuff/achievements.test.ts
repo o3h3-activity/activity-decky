@@ -1,5 +1,9 @@
 import type { DeviceAuthorizationState } from "@api/account";
 import type { callOriginal, replacePatch } from "@decky/ui";
+import {
+	callOriginal as deckyCallOriginal,
+	replacePatch as deckyReplacePatch,
+} from "@decky/ui/dist/utils/patcher.js";
 import type { AchievementsProvider } from "@steam/achievements/achievementsProvider";
 import { RetroAchievements } from "@steam/achievements/retroAchievements";
 import type { Games } from "@steam/games";
@@ -219,14 +223,19 @@ vi.mock(
 					target: unknown,
 					method: string,
 					callback: PatchCallback,
-				) => {
-					original: () => unknown;
-					unpatch: typeof mocks.unpatch;
-				}
-			>((_target, method, callback) => {
+				) => { unpatch: () => void }
+			>((target, method, callback) => {
 				mocks.callbacks.set(method, callback);
 
-				return { original: () => undefined, unpatch: mocks.unpatch };
+				if (method === "BuildCachedAchievementIconURL") {
+					return deckyReplacePatch(target, method, (args: unknown[]) => {
+						const result = callback(args);
+
+						return result === mocks.callOriginal ? deckyCallOriginal : result;
+					});
+				}
+
+				return { unpatch: mocks.unpatch };
 			}),
 		}) as unknown as DeckyUiModule,
 );
@@ -333,6 +342,10 @@ beforeEach(() => {
 		appDetailsStore: {
 			GetAchievements: vi.fn<() => unknown>(),
 			GetAppData: mocks.getAppData,
+		},
+		urlStore: {
+			BuildCachedAchievementIconURL: (appId: number, icon: string) =>
+				`/clientassets/achievements/${appId}/${icon}`,
 		},
 	});
 
@@ -478,7 +491,7 @@ async function createAccountChangeFixture(): Promise<{
 		details: { unAppID: SUPPORTED_SHORTCUT_ID },
 	};
 	const client = createClient();
-	const key = ["achievements", SUPPORTED_SHORTCUT_ID, "schema"];
+	const key = ["achievements", SUPPORTED_SHORTCUT_ID, "schema_v2"];
 
 	client.setQueryData(key, { achievements: ["old account"] });
 	mocks.queryClient = client;
@@ -692,7 +705,11 @@ describe("SteamYourStuffAchievementsPatcher native Your Stuff queries", () => {
 			"user_achievements",
 			ACTIVITY_STEAM_ID,
 		];
-		const unrelatedAppKey = ["achievements", UNSUPPORTED_SHORTCUT_ID, "schema"];
+		const unrelatedAppKey = [
+			"achievements",
+			UNSUPPORTED_SHORTCUT_ID,
+			"schema_v2",
+		];
 		const unrelatedAreaKey = ["friends", SUPPORTED_SHORTCUT_ID];
 
 		client.setQueryData(managedKey, { achievements: ["old account"] });
@@ -773,8 +790,8 @@ describe("SteamYourStuffAchievementsPatcher native Your Stuff queries", () => {
 					achievements: [
 						{
 							api_name: "earned",
-							icon_achieved: "https://badges.test/earned.png",
-							icon_unachieved: "https://badges.test/locked.png",
+							icon_achieved: BADGE_ACHIEVEMENT.unlocked_icon,
+							icon_unachieved: BADGE_ACHIEVEMENT.icon,
 							min_progress: 1,
 							max_progress: 10,
 						},
@@ -790,12 +807,44 @@ describe("SteamYourStuffAchievementsPatcher native Your Stuff queries", () => {
 		patcher.unMount();
 	});
 
+	it("keeps badge URLs intact when Steam resolves the cached schema for display", async () => {
+		const appId = SUPPORTED_SHORTCUT_ID;
+		const { icon, unlocked_icon: unlockedIcon } = BADGE_ACHIEVEMENT;
+
+		mocks.isSupported.mockImplementation((id) => id === appId);
+		const patcher = await installPatcher();
+
+		expect(invoke("BuildCachedAchievementIconURL", [appId, icon])).toBe(icon);
+		expect(invoke("BuildCachedAchievementIconURL", [appId, unlockedIcon])).toBe(
+			unlockedIcon,
+		);
+
+		expect(invoke("BuildCachedAchievementIconURL", [appId, "steam.jpg"])).toBe(
+			mocks.callOriginal,
+		);
+
+		expect(
+			invoke("BuildCachedAchievementIconURL", [UNSUPPORTED_SHORTCUT_ID, icon]),
+		).toBe(mocks.callOriginal);
+
+		mocks.isAppShortcut.mockReturnValue(false);
+		expect(invoke("BuildCachedAchievementIconURL", [appId, icon])).toBe(
+			mocks.callOriginal,
+		);
+
+		patcher.unMount();
+	});
+
 	it.each([
-		{ expected: "unavailable", prefix: true },
-		{ expected: "installed", prefix: false },
+		{ expected: "degraded", hasUrlBuilder: false },
+		{ expected: "installed", hasUrlBuilder: true },
 	])(
 		"reports $expected for v2 badge URLs without changing the cache",
-		async ({ expected, prefix }) => {
+		async ({ expected, hasUrlBuilder }) => {
+			if (!hasUrlBuilder) {
+				Object.assign(window, { urlStore: {} });
+			}
+
 			const appId = SUPPORTED_SHORTCUT_ID;
 			const key = ["achievements", appId, "schema_v2"];
 			const client = createClient();
@@ -830,13 +879,6 @@ describe("SteamYourStuffAchievementsPatcher native Your Stuff queries", () => {
 				schema_version: 0,
 			};
 
-			Object.assign(window, {
-				urlStore: {
-					BuildCachedAchievementIconURL: (id: number, badge: string) =>
-						prefix ? `/clientassets/achievements/${id}/${badge}` : badge,
-				},
-			});
-
 			mocks.isSupported.mockImplementation((id) => id === appId);
 			mocks.getCached.mockReturnValue(MAPPED_BADGE_ACHIEVEMENTS);
 			mocks.getAchievements.mockResolvedValue(MAPPED_BADGE_ACHIEVEMENTS);
@@ -853,9 +895,9 @@ describe("SteamYourStuffAchievementsPatcher native Your Stuff queries", () => {
 				{ appid: appId },
 			]);
 
-			const pending = steamIntegrationStore.session.get()?.achievementArtwork;
-
-			expect(pending).toMatchObject({
+			expect(
+				steamIntegrationStore.session.get()?.achievementArtwork,
+			).toMatchObject({
 				detail: expect.stringContaining("Open the achievements"),
 				state: "notChecked",
 			});
@@ -893,7 +935,7 @@ describe("SteamYourStuffAchievementsPatcher native Your Stuff queries", () => {
 
 	it("clears invalidated native query data on unload after support changes", async () => {
 		const client = createClient();
-		const key = ["achievements", SUPPORTED_SHORTCUT_ID, "schema"];
+		const key = ["achievements", SUPPORTED_SHORTCUT_ID, "schema_v2"];
 
 		client.setQueryData(key, { achievements: ["old account"] });
 		mocks.queryClient = client;
