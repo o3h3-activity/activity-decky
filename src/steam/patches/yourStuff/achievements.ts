@@ -23,6 +23,7 @@ import { isObjectLike } from "@utils/isObjectLike";
 import logger from "@utils/logger";
 import { isPositiveSafeInteger } from "@utils/safeInteger";
 import { isNil } from "es-toolkit";
+import { AchievementArtworkProbe } from "./achievementArtworkProbe";
 
 const createEmptyAchievements = (): AppAchievements => ({
 	nAchieved: 0,
@@ -57,6 +58,11 @@ type NativeSchemaAchievement = {
 type NativeAchievementSchema = {
 	groups: { achievements: NativeSchemaAchievement[] }[];
 };
+type NativeSchemaQueryKey = [
+	typeof NATIVE_ACHIEVEMENTS_QUERY_KEY,
+	number,
+	"schema" | "schema_v2",
+];
 
 const BASE_ACHIEVEMENT_GROUP_ID = 0;
 const NATIVE_ACHIEVEMENTS_QUERY_KEY = "achievements";
@@ -98,7 +104,9 @@ function isAlreadyInjected(
  * the affected queries to avoid keeping unlocks from a previous account.
  */
 export class SteamYourStuffAchievementsPatcher {
-	private readonly scope = new LifetimeScope("Achievements");
+	private readonly scope = new LifetimeScope("Achievements", "achievements");
+	/** Present once Steam's native achievement service is patched. */
+	private artwork: AchievementArtworkProbe | undefined;
 
 	private readonly injectScheduled = new Map<number, number>();
 	private readonly injectedAchievementsByAppId = new Map<
@@ -140,9 +148,10 @@ export class SteamYourStuffAchievementsPatcher {
 		);
 
 		if (!store) {
-			logger.error(
-				"[Achievements] `window.appDetailsStore` never appeared. Patch NOT installed.",
-			);
+			this.scope.reportInstallation({
+				detail: "Steam’s app details store wasn’t found.",
+				state: "unavailable",
+			});
 
 			this.unMount();
 
@@ -154,7 +163,14 @@ export class SteamYourStuffAchievementsPatcher {
 		logger.debug("[Achievements] `appDetailsStore` found. Installing patches.");
 		this.patchGetAchievements(store);
 		this.patchSteamClientAchievements(store);
-		this.patchNativeAchievementQueries();
+
+		const nativeSchemaPatched = this.patchNativeAchievementQueries();
+
+		if (nativeSchemaPatched) {
+			this.artwork = new AchievementArtworkProbe(
+				this.scope.reporter("achievementArtwork"),
+			);
+		}
 
 		const queryClient = this.getNativeQueryClient();
 
@@ -177,6 +193,16 @@ export class SteamYourStuffAchievementsPatcher {
 				},
 			});
 		}
+
+		this.scope.reportInstallation(
+			nativeSchemaPatched
+				? { state: "installed" }
+				: {
+						detail:
+							"Steam’s native achievement service wasn’t found, so only the achievement summary is patched.",
+						state: "degraded",
+					},
+		);
 	}
 
 	private patchGetAchievements(store: AppDetailsStoreLike): void {
@@ -219,15 +245,11 @@ export class SteamYourStuffAchievementsPatcher {
 		);
 	}
 
-	private patchNativeAchievementQueries(): void {
+	private patchNativeAchievementQueries(): boolean {
 		const service = AchievementService.getAchievementService();
 
 		if (!service) {
-			logger.error(
-				"[Achievements] Native achievement service not found. Your Stuff achievements unpatched.",
-			);
-
-			return;
+			return false;
 		}
 
 		this.scope.add(
@@ -276,6 +298,8 @@ export class SteamYourStuffAchievementsPatcher {
 				return this.respondNativeUserAchievements(request.appId);
 			}),
 		);
+
+		return true;
 	}
 
 	private readNativeAchievementRequest(
@@ -429,9 +453,9 @@ export class SteamYourStuffAchievementsPatcher {
 	 * RPC is not enough: we must fix `icon_achieved` and `icon_unachieved` in
 	 * the cached schema, using `api_name` to find the provider achievement.
 	 *
-	 * Only `["achievements", appId, "schema"]` entries for intercepted apps are
-	 * changed. Comparing URLs before `setQueryData` stops the resulting cache
-	 * notification from triggering another write.
+	 * Only legacy `schema` entries for intercepted apps are changed. Comparing
+	 * URLs before `setQueryData` stops its cache notification from repeating
+	 * the write. Newer `schema_v2` entries are only shown to the artwork probe.
 	 */
 	private subscribeNativeSchemas(client: SteamQueryClient): void {
 		this.scope.addDisposer(
@@ -442,13 +466,18 @@ export class SteamYourStuffAchievementsPatcher {
 					this.scope.signal.aborted ||
 					event.type !== "updated" ||
 					event.action?.type !== "success" ||
-					key?.length !== NATIVE_SCHEMA_QUERY_KEY_LENGTH ||
-					key[0] !== NATIVE_ACHIEVEMENTS_QUERY_KEY ||
-					typeof key[1] !== "number" ||
-					key[2] !== "schema" ||
-					!isSupportedShortcut(this.games, key[1]) ||
-					!this.nativeQueryAppIds.has(key[1])
+					!this.isManagedSchemaKey(key)
 				) {
+					return;
+				}
+
+				// Our own `setQueryData` write carries no new schema from Steam.
+				const artwork =
+					"manual" in event.action && event.action.manual === true
+						? undefined
+						: this.artwork;
+
+				if (key[2] === "schema_v2" && !artwork) {
 					return;
 				}
 
@@ -458,6 +487,16 @@ export class SteamYourStuffAchievementsPatcher {
 					| undefined;
 
 				if (!cached || !Array.isArray(schema?.groups)) {
+					return;
+				}
+
+				if (key[2] === "schema_v2") {
+					artwork?.observeV2Schema(
+						key[1],
+						schema,
+						cached.platformAchievementsById,
+					);
+
 					return;
 				}
 
@@ -500,7 +539,20 @@ export class SteamYourStuffAchievementsPatcher {
 				if (changed) {
 					client.setQueryData(key, { ...schema, groups });
 				}
+
+				artwork?.observeLegacySchema(schema, cached.platformAchievementsById);
 			}),
+		);
+	}
+
+	private isManagedSchemaKey(key?: unknown[]): key is NativeSchemaQueryKey {
+		return (
+			key?.length === NATIVE_SCHEMA_QUERY_KEY_LENGTH &&
+			key[0] === NATIVE_ACHIEVEMENTS_QUERY_KEY &&
+			typeof key[1] === "number" &&
+			(key[2] === "schema" || key[2] === "schema_v2") &&
+			isSupportedShortcut(this.games, key[1]) &&
+			this.nativeQueryAppIds.has(key[1])
 		);
 	}
 
@@ -512,6 +564,8 @@ export class SteamYourStuffAchievementsPatcher {
 				this.nativeQueryClient = client;
 				this.subscribeNativeSchemas(client);
 			}
+
+			this.artwork?.queryCacheChecked(client !== undefined);
 		}
 
 		return this.nativeQueryClient;

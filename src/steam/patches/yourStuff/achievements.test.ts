@@ -5,6 +5,8 @@ import { RetroAchievements } from "@steam/achievements/retroAchievements";
 import type { Games } from "@steam/games";
 import { Game } from "@steam/games/game";
 import type { AppStore } from "@steam/proxy/appStore";
+import { steamIntegrationStore } from "@stores/steamIntegration";
+import { startTestIntegrationSession } from "@stores/steamIntegration.testing";
 import type {
 	QueryCacheEntry,
 	QueryCacheEvent,
@@ -75,15 +77,55 @@ const MAPPED_ACHIEVEMENTS = {
 	platformAchievementsById: new Map(),
 	rgAchievements: [{ strID: "earned" }],
 };
+const BADGE_ACHIEVEMENT = {
+	achieved: true,
+	description: "Earned description",
+	global_percent: 50,
+	hidden: false,
+	icon: "https://badges.test/locked.png",
+	id: "earned",
+	name: "Earned",
+	unlock_time: 1_700_000_000,
+	unlocked_icon: "https://badges.test/earned.png",
+};
+const MAPPED_BADGE_ACHIEVEMENTS = {
+	...MAPPED_ACHIEVEMENTS,
+	platformAchievements: [BADGE_ACHIEVEMENT],
+	platformAchievementsById: new Map([
+		[BADGE_ACHIEVEMENT.id, BADGE_ACHIEVEMENT],
+	]),
+};
+
+let endIntegrationSession: () => void;
 
 type StoredQuery = {
 	data: unknown;
 	query: QueryCacheEntry;
 };
 
-function createClient(): SteamQueryClient {
+function createClient(): SteamQueryClient & {
+	succeedQuery: (key: readonly unknown[], data: unknown) => void;
+} {
 	const listeners = new Set<(event: QueryCacheEvent) => void>();
 	const queries = new Map<string, StoredQuery>();
+
+	function writeQuery(
+		key: readonly unknown[],
+		data: unknown,
+		manual?: true,
+	): unknown {
+		const id = JSON.stringify(key);
+		const query = queries.get(id)?.query ?? { queryKey: [...key] };
+		const action = { data, manual, type: "success" };
+
+		queries.set(id, { data, query });
+
+		for (const listener of listeners) {
+			listener({ action, query, type: "updated" });
+		}
+
+		return data;
+	}
 
 	return {
 		cancelQueries: async () => undefined,
@@ -112,21 +154,9 @@ function createClient(): SteamQueryClient {
 				}
 			}
 		},
-		setQueryData: (key, data) => {
-			const id = JSON.stringify(key);
-			const query = queries.get(id)?.query ?? { queryKey: [...key] };
-
-			queries.set(id, { data, query });
-
-			for (const listener of listeners) {
-				listener({
-					action: { type: "success" },
-					query,
-					type: "updated",
-				});
-			}
-
-			return data;
+		setQueryData: (key, data) => writeQuery(key, data, true),
+		succeedQuery: (key, data) => {
+			writeQuery(key, data);
 		},
 	};
 }
@@ -278,6 +308,7 @@ async function installPatcher(
 }
 
 beforeEach(() => {
+	endIntegrationSession = startTestIntegrationSession();
 	vi.clearAllMocks();
 	mocks.queryClient = undefined;
 	mocks.authorizationChanged = undefined;
@@ -537,6 +568,7 @@ describe("RetroAchievements account invalidation through Steam", () => {
 });
 
 afterEach(() => {
+	endIntegrationSession();
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
 });
@@ -717,27 +749,11 @@ describe("SteamYourStuffAchievementsPatcher native Your Stuff queries", () => {
 				},
 			],
 		};
-		const achievement = {
-			achieved: true,
-			description: "Earned description",
-			global_percent: 50,
-			hidden: false,
-			icon: "https://badges.test/locked.png",
-			id: "earned",
-			name: "Earned",
-			unlock_time: 1_700_000_000,
-			unlocked_icon: "https://badges.test/earned.png",
-		};
-		const mapped = {
-			...MAPPED_ACHIEVEMENTS,
-			platformAchievements: [achievement],
-			platformAchievementsById: new Map([[achievement.id, achievement]]),
-		};
 
 		mocks.queryClient = client;
 		mocks.isSupported.mockReturnValue(true);
-		mocks.getCached.mockReturnValue(mapped);
-		mocks.getAchievements.mockResolvedValue(mapped);
+		mocks.getCached.mockReturnValue(MAPPED_BADGE_ACHIEVEMENTS);
+		mocks.getAchievements.mockResolvedValue(MAPPED_BADGE_ACHIEVEMENTS);
 		const patcher = await installPatcher();
 
 		await invoke<Promise<NativeSchemaResponse>>("GetGameAchievements", [
@@ -745,7 +761,7 @@ describe("SteamYourStuffAchievementsPatcher native Your Stuff queries", () => {
 			{ appid: SUPPORTED_SHORTCUT_ID },
 		]);
 
-		client.setQueryData(key, nativeSchema);
+		client.succeedQuery(key, nativeSchema);
 
 		expect(client.getQueryData(key)).toEqual({
 			language: "french",
@@ -767,8 +783,113 @@ describe("SteamYourStuffAchievementsPatcher native Your Stuff queries", () => {
 			],
 		});
 
+		expect(steamIntegrationStore.session.get()?.achievementArtwork).toEqual({
+			state: "installed",
+		});
+
 		patcher.unMount();
 	});
+
+	it.each([
+		{ expected: "unavailable", prefix: true },
+		{ expected: "installed", prefix: false },
+	])(
+		"reports $expected for v2 badge URLs without changing the cache",
+		async ({ expected, prefix }) => {
+			const appId = SUPPORTED_SHORTCUT_ID;
+			const key = ["achievements", appId, "schema_v2"];
+			const client = createClient();
+			const { icon, unlocked_icon: unlockedIcon } = BADGE_ACHIEVEMENT;
+			const schema = {
+				appid: appId,
+				groups: [
+					{
+						achievements: [
+							{
+								api_name: "earned",
+								archived: false,
+								description: BADGE_ACHIEVEMENT.description,
+								groupid: 0,
+								hidden: false,
+								icon_achieved: unlockedIcon,
+								icon_unachieved: icon,
+								internal_key: 1,
+								name: BADGE_ACHIEVEMENT.name,
+							},
+						],
+						archived: false,
+						developeronly: false,
+						dlcappid: 0,
+						id: 0,
+						ispublic: true,
+						order: -1,
+					},
+				],
+				language: "english",
+				schema_hash: 0,
+				schema_version: 0,
+			};
+
+			Object.assign(window, {
+				urlStore: {
+					BuildCachedAchievementIconURL: (id: number, badge: string) =>
+						prefix ? `/clientassets/achievements/${id}/${badge}` : badge,
+				},
+			});
+
+			mocks.isSupported.mockImplementation((id) => id === appId);
+			mocks.getCached.mockReturnValue(MAPPED_BADGE_ACHIEVEMENTS);
+			mocks.getAchievements.mockResolvedValue(MAPPED_BADGE_ACHIEVEMENTS);
+			const patcher = await installPatcher();
+
+			expect(steamIntegrationStore.session.get()).toMatchObject({
+				achievementArtwork: { state: "degraded" },
+				achievements: { state: "installed" },
+			});
+
+			mocks.queryClient = client;
+			await invoke<Promise<NativeSchemaResponse>>("GetGameAchievements", [
+				undefined,
+				{ appid: appId },
+			]);
+
+			const pending = steamIntegrationStore.session.get()?.achievementArtwork;
+
+			expect(pending).toMatchObject({
+				detail: expect.stringContaining("Open the achievements"),
+				state: "notChecked",
+			});
+
+			client.succeedQuery(key, { ...schema, groups: [] });
+			const unchecked = steamIntegrationStore.session.get()?.achievementArtwork;
+
+			expect(unchecked).toMatchObject({
+				detail: expect.stringContaining("no provider badge images"),
+				state: "notChecked",
+			});
+
+			client.setQueryData(key, schema);
+			expect(steamIntegrationStore.session.get()?.achievementArtwork).toEqual(
+				unchecked,
+			);
+
+			client.succeedQuery(key, schema);
+			const artwork = steamIntegrationStore.session.get()?.achievementArtwork;
+
+			expect(artwork).toMatchObject({ state: expected });
+			expect(client.getQueryData(key)).toMatchObject({
+				groups: [
+					{
+						achievements: [
+							{ icon_achieved: unlockedIcon, icon_unachieved: icon },
+						],
+					},
+				],
+			});
+
+			patcher.unMount();
+		},
+	);
 
 	it("clears invalidated native query data on unload after support changes", async () => {
 		const client = createClient();
