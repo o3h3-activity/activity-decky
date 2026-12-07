@@ -8,8 +8,8 @@ const GAMES = [
 	{ delay: "", id: "ps2", platform: "PS2", title: "w-3/5" },
 	{
 		delay: "motion-safe:[animation-delay:80ms]",
-		id: "ps1",
-		platform: "PS1",
+		id: "snes",
+		platform: "SNES",
 		title: "w-2/5",
 	},
 	{
@@ -17,6 +17,12 @@ const GAMES = [
 		id: "psp",
 		platform: "PSP",
 		title: "w-1/2",
+	},
+	{
+		delay: "motion-safe:[animation-delay:240ms]",
+		id: "nes",
+		platform: "NES",
+		title: "w-2/3",
 	},
 ] as const;
 
@@ -95,8 +101,8 @@ export function WelcomeGameSyncPreview({
 		<figure
 			aria-label={
 				isSyncing
-					? "Three PlayStation, PlayStation 2 and PSP games on this Deck appear in your Activity games."
-					: "Three games on this Deck; none are synced to Activity until you open them."
+					? "Four PlayStation 2, Super Nintendo, PSP and NES games on this Deck appear in your Activity games."
+					: "Four games on this Deck; none are synced to Activity until you open them."
 			}
 			className="m-0 box-border w-full max-w-[360px] rounded-md bg-[#1b2028] p-3"
 		>
