@@ -119,6 +119,14 @@ This writes the extension to `backend/out/`; it does not package or install the 
 
 ## Checks
 
+Enable the repository's pre-commit hook once per clone:
+
+```sh
+git config --local core.hooksPath .githooks
+```
+
+The hook rejects staged lines containing loopback hostnames and addresses or private `192.168` addresses. Keep machine-specific endpoints in untracked local configuration. CI checks each new commit independently; require **No local endpoints** in the default-branch protection rules to block merges even when the local hook is skipped.
+
 Run from the repository root after installing the development dependencies:
 
 | Command | Purpose |

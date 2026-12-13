@@ -38,8 +38,8 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
         self.start_body = {
             "deviceCode": "a" * 64,
             "userCode": "BCDF-GHJK",
-            "verificationUri": "http://localhost:3000/device",
-            "verificationUriComplete": "http://localhost:3000/device?code=BCDF-GHJK",
+            "verificationUri": "http://activity.example:3000/device",
+            "verificationUriComplete": "http://activity.example:3000/device?code=BCDF-GHJK",
             "expiresIn": 600,
             "interval": 5,
         }
@@ -212,7 +212,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
         )
         self.assertEqual(emitted_states[1]["message"], "")
         self.assertIn(
-            "http://localhost:3000/settings/access-tokens",
+            "http://activity.example:3000/settings/access-tokens",
             emitted_states[2]["message"],
         )
 
@@ -246,7 +246,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
         self.assertEqual(pending["codeExpiresAt"], 1_600_000)
         self.assertEqual(
             pending["accessTokensUrl"],
-            "http://localhost:3000/settings/access-tokens",
+            "http://activity.example:3000/settings/access-tokens",
         )
         final_state = self.client.get_state()
         self.assertEqual(final_state["status"], "signedIn")
