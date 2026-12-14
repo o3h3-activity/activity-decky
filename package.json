@@ -42,6 +42,7 @@
 	"devDependencies": {
 		"@biomejs/biome": "2.6.11",
 		"@decky/ui": "5.0.4",
+		"@eslint-react/eslint-plugin": "5.30.9",
 		"@eslint/js": "^10.0.1",
 		"@stylistic/eslint-plugin": "6.1.0",
 		"@tailwindcss/node": "^4.3.5",
@@ -57,7 +58,6 @@
 		"eslint-plugin-oxlint": "1.97.0",
 		"eslint-plugin-perfectionist": "5.14.0",
 		"eslint-plugin-promise": "^7.3.0",
-		"eslint-plugin-react": "^7.37.5",
 		"eslint-plugin-react-hooks": "^7.1.1",
 		"eslint-plugin-sonarjs": "^4.2.3",
 		"eslint-plugin-unicorn": "81.0.1",

@@ -1,10 +1,11 @@
+import eslintReact from "@eslint-react/eslint-plugin";
 import js from "@eslint/js";
 import stylistic from "@stylistic/eslint-plugin";
 import { defineConfig } from "eslint/config";
 import arrayFunc from "eslint-plugin-array-func";
 import oxlint from "eslint-plugin-oxlint";
 import perfectionist from "eslint-plugin-perfectionist";
-import pluginReact from "eslint-plugin-react";
+import reactHooks from "eslint-plugin-react-hooks";
 import sonarjs from "eslint-plugin-sonarjs";
 import unicorn from "eslint-plugin-unicorn";
 import globals from "globals";
@@ -32,6 +33,12 @@ export default defineConfig([
 		},
 		rules: {
 			"@typescript-eslint/prefer-optional-chain": "error",
+			"@typescript-eslint/no-confusing-void-expression": [
+				"error",
+				{ ignoreArrowShorthand: true },
+			],
+			// Promise-returning interfaces can have synchronous implementations.
+			"@typescript-eslint/require-await": "off",
 			"@typescript-eslint/no-unnecessary-condition": "off",
 			"@typescript-eslint/explicit-module-boundary-types": "off",
 			"@typescript-eslint/no-extraneous-class": "off",
@@ -50,14 +57,6 @@ export default defineConfig([
 		rules: {
 			"@typescript-eslint/no-unsafe-call": "off",
 			"@typescript-eslint/no-unsafe-member-access": "off",
-		},
-	},
-
-	pluginReact.configs.flat.recommended,
-	{
-		settings: { react: { version: "19.1.1" } },
-		rules: {
-			"react/prop-types": "off",
 		},
 	},
 
@@ -136,5 +135,55 @@ export default defineConfig([
 		},
 	},
 
-	...oxlint.configs["flat/all"],
+	{
+		name: "activity/react",
+		files: ["src/**/*.{ts,tsx}"],
+		plugins: { "@eslint-react": eslintReact, "react-hooks": reactHooks },
+		rules: {
+			// Oxlint owns the common JSX and Hooks rules. Use the upstream compiler
+			// for memo dependency analysis; it also checks dependencies inside callbacks.
+			"react-hooks/memo-dependencies": "error",
+			"react-hooks/config": "error",
+			"react-hooks/gating": "error",
+
+			"@eslint-react/no-context-provider": "warn",
+			"@eslint-react/no-create-ref": "error",
+			"@eslint-react/no-forward-ref": "warn",
+			"@eslint-react/no-leaked-conditional-rendering": "error",
+			"@eslint-react/no-missing-context-display-name": "warn",
+			"@eslint-react/no-misused-capture-owner-stack": "error",
+			"@eslint-react/no-nested-lazy-component-declarations": "error",
+			"@eslint-react/no-unnecessary-use-prefix": "warn",
+			"@eslint-react/no-unused-class-component-members": "warn",
+			"@eslint-react/no-unused-props": "warn",
+			"@eslint-react/no-unused-state": "warn",
+			"@eslint-react/no-use-context": "warn",
+			"@eslint-react/use-state": [
+				"warn",
+				{
+					enforceAssignment: false,
+					enforceSetterName: false,
+					enforceLazyInitialization: true,
+				},
+			],
+			"@eslint-react/jsx-no-leaked-dollar": "warn",
+			"@eslint-react/jsx-no-leaked-semicolon": "warn",
+			"@eslint-react/dom-no-flush-sync": "error",
+			"@eslint-react/dom-no-hydrate": "error",
+			"@eslint-react/dom-no-render": "error",
+			"@eslint-react/dom-no-use-form-state": "warn",
+			"@eslint-react/rsc-function-definition": "error",
+			"@eslint-react/web-api-no-leaked-event-listener": "warn",
+			"@eslint-react/web-api-no-leaked-fetch": "warn",
+			"@eslint-react/web-api-no-leaked-intersection-observer": "warn",
+			"@eslint-react/web-api-no-leaked-interval": "warn",
+			"@eslint-react/web-api-no-leaked-resize-observer": "warn",
+			"@eslint-react/web-api-no-leaked-timeout": "warn",
+			"@eslint-react/naming-convention-context-name": "warn",
+			"@eslint-react/naming-convention-id-name": "warn",
+			"@eslint-react/naming-convention-ref-name": "warn",
+		},
+	},
+
+	...(await oxlint.buildFromConfigFile("./.oxlintrc.json")),
 ]);

@@ -180,7 +180,7 @@
 		"only-export-components": "error",
 		"no-will-update-set-state": "error",
 		"no-unstable-nested-components": "error",
-		"no-unsafe": "error",
+		"react/no-unsafe": ["error", { "checkAliases": true }],
 		"no-unknown-property": "error",
 		"no-unescaped-entities": "error",
 		"no-this-in-sfc": "error",
@@ -203,7 +203,6 @@
 		"no-clone-element": "error",
 		"no-children-prop": "error",
 		"no-array-index-key": "error",
-		"memo-dependencies": "error",
 		"jsx-props-no-spreading": "error",
 		"jsx-props-no-spread-multi": "error",
 		"jsx-pascal-case": "error",
@@ -312,7 +311,6 @@
 		"prefer-array-find": "error",
 		"prefer-add-event-listener": "error",
 		"numeric-separators-style": "error",
-		"number-literal-case": "error",
 		"no-zero-fractions": "error",
 		"no-useless-undefined": "off",
 		"no-useless-switch-case": "error",
@@ -345,9 +343,9 @@
 		"no-console-spaces": "error",
 		"no-confusing-array-with": "error",
 		"no-await-expression-member": "error",
-		// Steam's JS runtime may not implement toSorted; in-place sorts are intentional.
+		// Steam may lack toSorted and toReversed; allow in-place operations.
 		"no-array-sort": "off",
-		"no-array-reverse": "error",
+		"no-array-reverse": "off",
 		"no-array-reduce": "error",
 		"no-array-method-this-argument": "error",
 		"no-array-for-each": "off",
@@ -451,7 +449,6 @@
 		"no-script-url": "error",
 		"no-return-assign": "error",
 		"no-restricted-properties": "error",
-		"no-restricted-imports": "error",
 		"no-restricted-globals": "error",
 		"no-restricted-exports": "error",
 		"no-regex-spaces": "error",
@@ -554,8 +551,27 @@
 	},
 	"overrides": [
 		{
+			"files": ["src/**/*.{ts,tsx}"],
+			"excludeFiles": ["src/api/rpc/transport.ts", "**/*.test.{ts,tsx}"],
+			"rules": {
+				"eslint/no-restricted-imports": [
+					"error",
+					{
+						"paths": [
+							{
+								"name": "@decky/api",
+								"importNames": ["callable"],
+								"message": "Use the typed RPC transport so queries get deadlines and mutations are never retried after a timeout."
+							}
+						]
+					}
+				]
+			}
+		},
+		{
 			"files": ["src/steam/**"],
 			"rules": {
+				"typescript/no-floating-promises": ["warn", { "ignoreVoid": false }],
 				"prefer-await-to-then": "off",
 				"prefer-await-to-callbacks": "off"
 			}
