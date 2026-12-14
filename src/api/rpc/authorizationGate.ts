@@ -77,9 +77,7 @@ export class AuthorizationGate {
 
 					expired.throwIfAborted();
 
-					return signedIn
-						? request(...args)
-						: (apiFailure("notSignedIn") as RpcResult<N>);
+					return signedIn ? request(...args) : apiFailure("notSignedIn");
 				}),
 			);
 	}
@@ -112,7 +110,7 @@ export class AuthorizationGate {
 		} catch (error: unknown) {
 			logger.error(`[api] ${name} failed`, error);
 
-			return apiFailure("unreachable") as RpcResult<N>;
+			return apiFailure("unreachable");
 		}
 
 		if (!result.ok && isSignInError(result.error)) {
