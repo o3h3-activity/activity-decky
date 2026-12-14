@@ -28,7 +28,7 @@ TLDR: Social features for emulated of a simple Steam game now is supported for n
 - Display RetroAchievementts.
 - Sign in through a QR code or device code.
 
-Supported systems: **PlayStation, PlayStation 2, PSP, NES / Famicom, and Super Nintendo / Super Famicom**. For NES, catalog recognition requires a standalone ROM with an iNES or NES 2.0 header. For NES and SNES, Activity recognizes only exact ROM files whose checksums are in the catalog.
+See the [supported platform list](py_modules/shared/supportedPlatforms.json). For NES / Famicom, catalog recognition requires a standalone ROM with an iNES or NES 2.0 header. For NES and SNES (Super Nintendo / Super Famicom), Activity recognizes only exact ROM files whose checksums are in the catalog.
 
 ## Showcase
 
