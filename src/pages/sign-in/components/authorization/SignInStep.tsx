@@ -27,15 +27,15 @@ const AUTO_START_STATUSES: Partial<
 
 function useAutoStart(): Readonly<{ isReady: boolean; prepare: () => void }> {
 	const [isReady, setIsReady] = useState(false);
-	const requestId = useRef(0);
+	const requestIdRef = useRef(0);
 
 	const prepare = useCallback((): void => {
-		const request = ++requestId.current;
+		const request = ++requestIdRef.current;
 
 		void (async () => {
 			const current = await refreshActivityAccount();
 
-			if (requestId.current !== request) {
+			if (requestIdRef.current !== request) {
 				return;
 			}
 
@@ -51,7 +51,7 @@ function useAutoStart(): Readonly<{ isReady: boolean; prepare: () => void }> {
 		prepare();
 
 		return () => {
-			requestId.current += 1;
+			requestIdRef.current += 1;
 		};
 	}, [prepare]);
 
@@ -73,12 +73,9 @@ export function SignInStep({
 	const [hasWitnessedSignIn, setHasWitnessedSignIn] = useState(false);
 	const status = authorization?.status;
 
-	useEffect(() => {
-		if (isSignInInProgress(status)) {
-			// oxlint-disable-next-line react/set-state-in-effect
-			setHasWitnessedSignIn(true);
-		}
-	}, [status]);
+	if (!hasWitnessedSignIn && isSignInInProgress(status)) {
+		setHasWitnessedSignIn(true);
+	}
 
 	useEffect(() => {
 		if (hasWitnessedSignIn && status === "signedIn") {

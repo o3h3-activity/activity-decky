@@ -20,7 +20,7 @@ async function saveDebugSetting(enabled: boolean): Promise<void> {
 }
 
 export function ActivitySettings(): ReactElement {
-	const [isDebug, setIsDebug] = useState(logger.isDebugEnabled());
+	const [isDebug, setIsDebug] = useState(logger.isDebugEnabled);
 
 	const handleDebugChange = useCallback((enabled: boolean): void => {
 		setIsDebug(enabled);

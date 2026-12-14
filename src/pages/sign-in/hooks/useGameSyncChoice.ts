@@ -1,7 +1,13 @@
 import { type GameSyncProgress, syncGames } from "@stores/gameSync";
 import { showErrorToast, showSuccessToast } from "@ui/toasts";
 import logger from "@utils/logger";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+	type RefObject,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 
 export type GameSyncPhase =
 	| Readonly<{ progress: GameSyncProgress; status: "finished" }>
@@ -38,17 +44,46 @@ export function gameSyncResultMessage({
 	return `Synced ${answered} of ${games} with Activity. The rest sync when you open their pages.`;
 }
 
+async function runGameSync(
+	setPhase: (phase: GameSyncPhase) => void,
+	isShownRef: RefObject<boolean>,
+): Promise<void> {
+	let latest: GameSyncProgress | undefined;
+
+	setPhase({ progress: undefined, status: "syncing" });
+
+	try {
+		const progress = await syncGames((update) => {
+			latest = update;
+			setPhase({ progress: update, status: "syncing" });
+		});
+
+		setPhase({ progress, status: "finished" });
+
+		if (!isShownRef.current) {
+			showSuccessToast(gameSyncResultMessage(progress));
+		}
+	} catch (error: unknown) {
+		logger.error("[activity] Could not sync games", error);
+		setPhase({ progress: latest, status: "failed" });
+
+		if (!isShownRef.current) {
+			showErrorToast(GAME_SYNC_FAILED_MESSAGE);
+		}
+	}
+}
+
 /** `No` until the user picks; nothing is saved, the choice only decides this one sync. */
 export function useGameSyncChoice(): GameSyncChoiceState {
 	const [isEnabled, setIsEnabled] = useState(false);
 	const [phase, setPhase] = useState<GameSyncPhase>({ status: "choosing" });
-	const isShown = useRef(true);
+	const isShownRef = useRef(true);
 
 	useEffect(() => {
-		isShown.current = true;
+		isShownRef.current = true;
 
 		return () => {
-			isShown.current = false;
+			isShownRef.current = false;
 		};
 	}, []);
 
@@ -57,31 +92,7 @@ export function useGameSyncChoice(): GameSyncChoiceState {
 	}, []);
 
 	const start = useCallback((): void => {
-		let latest: GameSyncProgress | undefined;
-
-		setPhase({ progress: undefined, status: "syncing" });
-
-		void (async () => {
-			try {
-				const progress = await syncGames((update) => {
-					latest = update;
-					setPhase({ progress: update, status: "syncing" });
-				});
-
-				setPhase({ progress, status: "finished" });
-
-				if (!isShown.current) {
-					showSuccessToast(gameSyncResultMessage(progress));
-				}
-			} catch (error: unknown) {
-				logger.error("[activity] Could not sync games", error);
-				setPhase({ progress: latest, status: "failed" });
-
-				if (!isShown.current) {
-					showErrorToast(GAME_SYNC_FAILED_MESSAGE);
-				}
-			}
-		})();
+		void runGameSync(setPhase, isShownRef);
 	}, []);
 
 	return { handleChoice, isEnabled, phase, start };
