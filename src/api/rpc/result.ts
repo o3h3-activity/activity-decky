@@ -18,8 +18,7 @@ export type ApiFailure = Readonly<{
 
 /** Activity API outcome; `data` is a schema-typed but unvalidated success payload; `status` is 0 without an HTTP response. */
 export type ApiResult<Data = unknown> =
-	| ApiFailure
-	| Readonly<{ data: Data; ok: true }>;
+	ApiFailure | Readonly<{ data: Data; ok: true }>;
 
 export function apiFailure(error: ApiErrorCode, status = 0): ApiFailure {
 	return { error, ok: false, status };

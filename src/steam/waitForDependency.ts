@@ -37,8 +37,7 @@ export async function waitForDependency<T>(
 
 /** A dependency that was found, or the labels of the parts Steam lacks. */
 export type DependencyLookup<T> =
-	| Readonly<{ found: T }>
-	| Readonly<{ missing: readonly string[] }>;
+	Readonly<{ found: T }> | Readonly<{ missing: readonly string[] }>;
 
 type LabeledLookups = Readonly<
 	Record<string, readonly [label: string, lookup: () => unknown]>

@@ -311,6 +311,7 @@
 		"prefer-array-find": "error",
 		"prefer-add-event-listener": "error",
 		"numeric-separators-style": "error",
+		"unicorn/number-literal-case": "error",
 		"no-zero-fractions": "error",
 		"no-useless-undefined": "off",
 		"no-useless-switch-case": "error",
