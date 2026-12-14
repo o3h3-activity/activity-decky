@@ -6,6 +6,8 @@ import math
 from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 
+from activity_backend.identifiers import catalog_platform_slug
+
 from ..ports import RecognitionCache, RecognitionEndpoint
 from ..recognition import (
     CatalogAnswer,
@@ -20,19 +22,11 @@ from ..recognition import (
 )
 
 if TYPE_CHECKING:
-    from activity_backend.identifiers import Platform
     from activity_backend.shared import ActivityTransport, Settings
 
 GAME_RECOGNITIONS_SETTING = "gameRecognitions"
 
 GAME_RECOGNITION_PATH = "/api/v1/game-recognition"
-CATALOG_PLATFORMS: dict[Platform, str] = {
-    "nes": "nes-famicom",
-    "ps1": "playstation",
-    "ps2": "playstation-2",
-    "psp": "playstation-portable",
-    "snes": "snes-super-famicom",
-}
 
 
 class SettingsRecognitionCache(RecognitionCache):
@@ -114,7 +108,7 @@ class ActivityCatalogEndpoint(RecognitionEndpoint):
         self, identity: GameIdentity, token: str
     ) -> RecognitionEndpointResult:
         """Submit an identity and translate the endpoint response."""
-        body: dict[str, object] = {"platform": CATALOG_PLATFORMS[identity.platform]}
+        body: dict[str, object] = {"platform": catalog_platform_slug(identity.platform)}
         if identity.uses_file_hash:
             body["fileHash"] = identity.checksum
         else:

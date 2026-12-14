@@ -2,18 +2,45 @@
 
 from __future__ import annotations
 
+import json
 import re
-from typing import Literal, TypeAlias, TypeGuard
+from pathlib import Path
+from typing import Literal, NewType, TypedDict, TypeGuard, cast
 
 _UUID_PATTERN = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
 _MD5_PATTERN = re.compile(r"[0-9a-fA-F]{32}")
 
-Platform: TypeAlias = Literal["nes", "ps1", "ps2", "psp", "snes"]
-DISC_PLATFORMS: frozenset[Platform] = frozenset({"ps1", "ps2", "psp"})
-CARTRIDGE_PLATFORMS: frozenset[Platform] = frozenset({"nes", "snes"})
-SUPPORTED_PLATFORMS: frozenset[Platform] = DISC_PLATFORMS | CARTRIDGE_PLATFORMS
+Platform = NewType("Platform", str)
+
+
+class _PlatformMetadata(TypedDict):
+    """A platform entry in the shared plugin registry."""
+
+    catalogSlug: str
+    media: Literal["disc", "cartridge"]
+    name: str
+
+
+_SUPPORTED_PLATFORMS = cast(
+    "dict[str, _PlatformMetadata]",
+    json.loads(
+        (Path(__file__).parents[1] / "shared" / "supportedPlatforms.json").read_text(
+            encoding="utf-8"
+        )
+    ),
+)
+CARTRIDGE_PLATFORMS = frozenset(
+    Platform(slug)
+    for slug, metadata in _SUPPORTED_PLATFORMS.items()
+    if metadata["media"] == "cartridge"
+)
+
+
+def catalog_platform_slug(platform: Platform) -> str:
+    """Return the Activity catalog slug for a supported platform."""
+    return _SUPPORTED_PLATFORMS[platform]["catalogSlug"]
 
 
 def is_uuid(value: object) -> TypeGuard[str]:
@@ -28,14 +55,13 @@ def is_md5(value: object) -> TypeGuard[str]:
 
 def is_platform(value: object) -> TypeGuard[Platform]:
     """Return whether a value names a platform the plugin can identify."""
-    return isinstance(value, str) and value in SUPPORTED_PLATFORMS
+    return isinstance(value, str) and value in _SUPPORTED_PLATFORMS
 
 
 __all__ = [
     "CARTRIDGE_PLATFORMS",
-    "DISC_PLATFORMS",
-    "SUPPORTED_PLATFORMS",
     "Platform",
+    "catalog_platform_slug",
     "is_md5",
     "is_platform",
     "is_uuid",

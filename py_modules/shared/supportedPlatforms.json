@@ -1,0 +1,23 @@
+{
+	"ps1": {
+		"catalogSlug": "playstation",
+		"media": "disc",
+		"name": "PlayStation"
+	},
+	"ps2": {
+		"catalogSlug": "playstation-2",
+		"media": "disc",
+		"name": "PlayStation 2"
+	},
+	"psp": {
+		"catalogSlug": "playstation-portable",
+		"media": "disc",
+		"name": "PSP"
+	},
+	"nes": { "catalogSlug": "nes-famicom", "media": "cartridge", "name": "NES" },
+	"snes": {
+		"catalogSlug": "snes-super-famicom",
+		"media": "cartridge",
+		"name": "SNES"
+	}
+}
