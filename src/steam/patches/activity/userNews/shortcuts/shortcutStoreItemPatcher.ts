@@ -239,7 +239,7 @@ export class ShortcutStoreItemPatcher {
 		}
 
 		// An older request must not replace local metadata with "not in store".
-		void client.cancelQueries(
+		client.cancelQueries(
 			{ queryKey: query.key, exact: true },
 			{ revert: false },
 		);

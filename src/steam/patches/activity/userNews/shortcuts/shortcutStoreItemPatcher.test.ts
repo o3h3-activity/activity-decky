@@ -39,12 +39,16 @@ vi.mock(
 			>((target, method, callback) => {
 				const original = target[method];
 
-				target[method] = function (...args: unknown[]) {
+				target[method] = function (...args: unknown[]): unknown {
 					const result = callback(args);
 
-					return result === mocks.callOriginal && typeof original === "function"
-						? Reflect.apply(original, this, args)
-						: result;
+					if (result === mocks.callOriginal && typeof original === "function") {
+						const nativeResult: unknown = Reflect.apply(original, this, args);
+
+						return nativeResult;
+					}
+
+					return result;
 				};
 
 				return {

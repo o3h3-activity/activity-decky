@@ -17,11 +17,15 @@ export type ExactQueryFilter = {
 	queryKey: readonly unknown[];
 };
 
+/**
+ * Steam's TanStack Query client. Cancel, invalidate, and reset return promises that never reject
+ * (fetch errors are swallowed without `throwOnError`), so callers fire and forget them.
+ */
 export type SteamQueryClient = {
 	cancelQueries: (
 		filter: ExactQueryFilter,
 		options?: { revert: boolean },
-	) => Promise<void>;
+	) => unknown;
 	getQueryCache: () => SteamQueryCache;
 	getQueryData: (key: readonly unknown[]) => unknown;
 	invalidateQueries: (options: {
@@ -30,6 +34,6 @@ export type SteamQueryClient = {
 	removeQueries: (filter: ExactQueryFilter) => void;
 	resetQueries: (options: {
 		predicate: (query: QueryCacheEntry) => boolean;
-	}) => Promise<void>;
+	}) => unknown;
 	setQueryData: (key: readonly unknown[], data: unknown) => unknown;
 };
