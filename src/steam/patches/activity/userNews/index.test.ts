@@ -131,9 +131,9 @@ vi.mock(
 				};
 			}),
 			sleep: (interval: number) => {
-				const { promise, resolve } = Promise.withResolvers<void>();
+				const { promise, resolve } = Promise.withResolvers<undefined>();
 
-				setTimeout(resolve, interval);
+				setTimeout(resolve, interval, undefined);
 
 				return promise;
 			},
@@ -264,22 +264,22 @@ function requestFeed(startTime = TIMES.afterCached, endTime = 0): unknown {
 	]);
 }
 
+function isRpcMethod(value: unknown): value is () => unknown {
+	return typeof value === "function";
+}
+
 function newsFields(response: unknown): Array<{ eventtime: unknown }> {
 	if (
 		!isObjectLike(response) ||
 		!("Body" in response) ||
-		typeof response.Body !== "function"
+		!isRpcMethod(response.Body)
 	) {
 		throw new TypeError("Expected a UserNews RPC response");
 	}
 
 	const body: unknown = response.Body();
 
-	if (
-		!isObjectLike(body) ||
-		!("news" in body) ||
-		typeof body.news !== "function"
-	) {
+	if (!isObjectLike(body) || !("news" in body) || !isRpcMethod(body.news)) {
 		throw new TypeError("Expected a UserNews response body");
 	}
 

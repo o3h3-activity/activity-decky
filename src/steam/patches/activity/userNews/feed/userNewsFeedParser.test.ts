@@ -159,7 +159,7 @@ describe("UserNewsFeedParser.parse", () => {
 			{
 				actor: EXPECTED.actor,
 				achievement_ids: ["101", "102"],
-				id: expect.any(String),
+				id: "achievement:76561197960287930:1790899199",
 				kind: "achievement_unlocked",
 				ownedByCurrentUser: false,
 				rtime: 1_790_899_199,
@@ -167,7 +167,7 @@ describe("UserNewsFeedParser.parse", () => {
 			{
 				actor: { nickname: "Grace", steamId: "76561197960287931" },
 				achievement_ids: ["101", "102"],
-				id: expect.any(String),
+				id: "achievement:76561197960287931:1790899199",
 				kind: "achievement_unlocked",
 				ownedByCurrentUser: true,
 				rtime: 1_790_899_199,
@@ -175,7 +175,7 @@ describe("UserNewsFeedParser.parse", () => {
 			{
 				actor: EXPECTED.actor,
 				achievement_ids: ["103"],
-				id: expect.any(String),
+				id: "achievement:76561197960287930:1790985599",
 				kind: "achievement_unlocked",
 				ownedByCurrentUser: false,
 				rtime: 1_790_985_599,
@@ -183,7 +183,7 @@ describe("UserNewsFeedParser.parse", () => {
 			{
 				actor: { nickname: "Grace", steamId: "76561197960287931" },
 				achievement_ids: ["103"],
-				id: expect.any(String),
+				id: "achievement:76561197960287931:1790985599",
 				kind: "achievement_unlocked",
 				ownedByCurrentUser: true,
 				rtime: 1_790_985_599,
@@ -241,7 +241,7 @@ describe("UserNewsFeedParser.parse", () => {
 				{
 					actor: EXPECTED.actor,
 					achievement_ids: ["101"],
-					id: expect.any(String),
+					id: "achievement:76561197960287930:1790899199",
 					kind: "achievement_unlocked",
 					ownedByCurrentUser: false,
 					rtime: 1_790_899_199,

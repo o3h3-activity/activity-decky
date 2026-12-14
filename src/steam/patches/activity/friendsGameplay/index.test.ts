@@ -1,5 +1,4 @@
 import type { getFriendsGameplay } from "@api/activity";
-import type { ApiResult } from "@api/rpc/result";
 import type { callOriginal, replacePatch, sleep } from "@decky/ui";
 import type { EResult } from "@decky/ui/dist/globals/steam-client/shared";
 import type { Games } from "@steam/games";
@@ -10,9 +9,6 @@ import type logger from "@utils/logger";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { VirtualFriendPatcher } from "../virtualFriends";
 
-type ActivityApiModule = {
-	getFriendsGameplay: typeof getFriendsGameplay;
-};
 type DeckyUiModule = {
 	callOriginal: typeof callOriginal;
 	replacePatch: typeof replacePatch;
@@ -48,14 +44,7 @@ const mocks = vi.hoisted(() => {
 	return {
 		callback: undefined as PatchCallback | undefined,
 		callOriginal: Symbol("callOriginal"),
-		getFriendsGameplay:
-			vi.fn<
-				(
-					gameId: string,
-					releaseId: string,
-					releaseRevisionId: string,
-				) => Promise<ApiResult>
-			>(),
+		getFriendsGameplay: vi.fn<typeof getFriendsGameplay>(),
 		getRelease: vi.fn<(appId: number) => Promise<unknown>>(),
 		getPlayerService: vi.fn<() => unknown>(() => service),
 		isSupported: vi.fn<(appId: number) => boolean>(() => true),
@@ -67,13 +56,9 @@ const mocks = vi.hoisted(() => {
 	};
 });
 
-vi.mock(
-	import("@api/activity"),
-	() =>
-		({
-			getFriendsGameplay: mocks.getFriendsGameplay,
-		}) as unknown as ActivityApiModule,
-);
+vi.mock(import("@api/activity"), () => ({
+	getFriendsGameplay: mocks.getFriendsGameplay,
+}));
 
 vi.mock(
 	import("@decky/ui"),

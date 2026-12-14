@@ -22,16 +22,10 @@ type DeckyUiModule = {
 	replacePatch: typeof replacePatch;
 	sleep: () => Promise<void>;
 };
-type AccountModule = { getActivityUser: typeof getActivityUser };
-type ActivityModule = {
-	deleteComment: typeof deleteComment;
-	postComment: typeof postComment;
-};
 type SharedModule = { EResult: typeof EResult };
 type AppActivityStoreModule = { AppActivityStore: typeof AppActivityStore };
 type AppStoreModule = { AppStore: typeof AppStore };
 type PlayerServiceModule = { PlayerService: typeof PlayerService };
-type ToastModule = { showErrorToast: typeof showErrorToast };
 type LoggerModule = { default: typeof logger };
 type PatchCallback = (args: unknown[]) => unknown;
 
@@ -70,22 +64,14 @@ const mocks = vi.hoisted(() => {
 	};
 });
 
-vi.mock(
-	import("@api/account"),
-	() =>
-		({
-			getActivityUser: vi.fn<typeof getActivityUser>(),
-		}) as unknown as AccountModule,
-);
+vi.mock(import("@api/account"), () => ({
+	getActivityUser: vi.fn<typeof getActivityUser>(),
+}));
 
-vi.mock(
-	import("@api/activity"),
-	() =>
-		({
-			deleteComment: mocks.deleteComment,
-			postComment: mocks.postComment,
-		}) as unknown as ActivityModule,
-);
+vi.mock(import("@api/activity"), () => ({
+	deleteComment: mocks.deleteComment,
+	postComment: mocks.postComment,
+}));
 
 vi.mock(import("@api/rpc/result"), () => ({
 	isSignInError: vi.fn<() => boolean>(() => false),
@@ -150,13 +136,9 @@ vi.mock(
 		}) as unknown as PlayerServiceModule,
 );
 
-vi.mock(
-	import("@ui/toasts"),
-	() =>
-		({
-			showErrorToast: vi.fn<typeof showErrorToast>(),
-		}) as unknown as ToastModule,
-);
+vi.mock(import("@ui/toasts"), () => ({
+	showErrorToast: vi.fn<typeof showErrorToast>(),
+}));
 
 vi.mock(
 	import("@utils/logger"),

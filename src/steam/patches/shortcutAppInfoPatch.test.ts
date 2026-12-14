@@ -74,9 +74,9 @@ vi.mock(
 				};
 			},
 			sleep: (ms: number) => {
-				const { promise, resolve } = Promise.withResolvers<void>();
+				const { promise, resolve } = Promise.withResolvers<undefined>();
 
-				setTimeout(resolve, ms);
+				setTimeout(resolve, ms, undefined);
 
 				return promise;
 			},

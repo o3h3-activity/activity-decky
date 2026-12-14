@@ -4,8 +4,10 @@ import type { LifetimeScope } from "../steam/lifetimeScope";
 import type { accountStore, refreshActivityAccount } from "./account";
 
 const boundary = vi.hoisted(() => ({
+	authorizationListener: undefined as
+		| ((state: DeviceAuthorizationState) => void)
+		| undefined,
 	getDeviceAuthorization: vi.fn<() => Promise<unknown>>(),
-	authorizationListener: undefined as unknown,
 	syncRetroAchievementsCredentials:
 		vi.fn<() => Promise<DeviceAuthorizationState>>(),
 }));
@@ -149,9 +151,7 @@ describe("refreshActivityAccount", () => {
 		boundary.getDeviceAuthorization.mockReturnValueOnce(staleRead.promise);
 		const refresh = account.refreshActivityAccount();
 
-		const listener = boundary.authorizationListener as
-			| ((state: DeviceAuthorizationState) => void)
-			| undefined;
+		const listener = boundary.authorizationListener;
 
 		expect(listener).toBeDefined();
 		listener?.(PENDING);
@@ -172,9 +172,7 @@ describe("refreshActivityAccount", () => {
 
 		expect(boundary.syncRetroAchievementsCredentials).toHaveBeenCalledOnce();
 
-		const listener = boundary.authorizationListener as
-			| ((state: DeviceAuthorizationState) => void)
-			| undefined;
+		const listener = boundary.authorizationListener;
 
 		listener?.(SIGNED_OUT);
 		refreshed.resolve({ ...SIGNED_IN, retroAchievementsLinked: true });
@@ -189,9 +187,7 @@ describe("refreshActivityAccount", () => {
 		boundary.syncRetroAchievementsCredentials.mockResolvedValue(SIGNED_IN);
 		await mountAccount(Promise.resolve(SIGNED_OUT));
 
-		const listener = boundary.authorizationListener as
-			| ((state: DeviceAuthorizationState) => void)
-			| undefined;
+		const listener = boundary.authorizationListener;
 
 		listener?.(SIGNED_IN);
 		await Promise.resolve();

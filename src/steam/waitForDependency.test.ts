@@ -4,9 +4,9 @@ import { waitForDependency } from "./waitForDependency";
 
 vi.mock(import("@decky/ui"), () => ({
 	sleep: (interval: number) => {
-		const { promise, resolve } = Promise.withResolvers<void>();
+		const { promise, resolve } = Promise.withResolvers<undefined>();
 
-		setTimeout(resolve, interval);
+		setTimeout(resolve, interval, undefined);
 
 		return promise;
 	},

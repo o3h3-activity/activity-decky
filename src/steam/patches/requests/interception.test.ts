@@ -329,9 +329,11 @@ describe("fetch formatting and passthrough", () => {
 		await expect(h.invoke(request, init)).resolves.toBe(h.nativeResponse);
 		expect(h.original).toHaveBeenCalledExactlyOnceWith(request, init);
 		expect(h.original.mock.contexts[0]).toBe(window);
+		const serializationError: unknown = expect.any(TypeError);
+
 		expect(logger.error).toHaveBeenCalledWith(
 			expect.any(String),
-			expect.objectContaining({ error: expect.any(TypeError) }),
+			expect.objectContaining({ error: serializationError }),
 		);
 	});
 
