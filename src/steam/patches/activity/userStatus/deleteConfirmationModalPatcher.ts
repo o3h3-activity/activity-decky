@@ -237,7 +237,8 @@ export class UserStatusDeleteConfirmationModalPatcher {
 		};
 
 		if (modal.closed) {
-			void Promise.resolve(modal.closed).then(forgetModal).catch(forgetModal);
+			// The closer is no longer useful once the modal settles, either way.
+			Promise.resolve(modal.closed).then(forgetModal).catch(forgetModal);
 		}
 	}
 }

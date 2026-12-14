@@ -52,7 +52,7 @@ export class SessionLifecycle {
 
 		this.active = resource;
 
-		void resource.mount().catch((error: unknown) => {
+		resource.mount().catch((error: unknown) => {
 			logger.error("[SessionLifecycle] Failed to start session", error);
 
 			// A late failure from an old session must not stop the new one.

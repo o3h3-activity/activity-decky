@@ -67,7 +67,7 @@ export class LifetimeScope {
 
 	/** Starts installation; a live failure is reported and unmounts, an ended lifetime stays silent. */
 	installGuarded(install: () => Promise<void>): void {
-		void install().catch((error: unknown) => {
+		install().catch((error: unknown) => {
 			if (this.signal.aborted) {
 				return;
 			}
