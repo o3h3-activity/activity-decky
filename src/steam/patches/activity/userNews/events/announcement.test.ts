@@ -28,7 +28,7 @@ const proto: SteamUserNewsProtoEventConstructor = {
 	prototype: {},
 };
 
-function createContext(): UserNewsEventContext {
+function createEventContext(): UserNewsEventContext {
 	return {
 		activity: { m_AchievementMap: new Map() } as unknown as SteamAppActivity,
 		appId: APP_ID,
@@ -62,7 +62,7 @@ describe("announcement user news events", () => {
 		const { clans, registerApp } = createRegistry();
 		const result = await new AnnouncementUserNewsEventHandler(clans).create(
 			{ appId: APP_ID, count: 10, startTime: 100, endTime: 200 },
-			createContext(),
+			createEventContext(),
 		);
 
 		expect(result).toEqual([]);

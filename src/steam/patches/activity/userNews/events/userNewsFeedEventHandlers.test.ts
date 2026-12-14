@@ -30,7 +30,7 @@ const proto: SteamUserNewsProtoEventConstructor = {
 	prototype: {},
 };
 
-function createContext(): UserNewsEventContext {
+function createEventContext(): UserNewsEventContext {
 	return {
 		activity: { m_AchievementMap: new Map() } as unknown as SteamAppActivity,
 		appId: APP_ID,
@@ -64,7 +64,7 @@ describe("user news feed event handlers", () => {
 						rtime: 10,
 					},
 				],
-				createContext(),
+				createEventContext(),
 			);
 
 		expect(fieldsOf(result?.[0]?.event)).toMatchObject({
@@ -86,7 +86,7 @@ describe("user news feed event handlers", () => {
 						rtime: 30,
 					},
 				],
-				createContext(),
+				createEventContext(),
 			);
 
 		expect(fieldsOf(result?.[0]?.event)).toMatchObject({
@@ -110,7 +110,7 @@ describe("user news feed event handlers", () => {
 					status_text: "hi",
 				},
 			],
-			createContext(),
+			createEventContext(),
 		);
 
 		expect(register).toHaveBeenCalledWith({
@@ -157,7 +157,7 @@ describe("user news feed event handlers", () => {
 					rgAchievements: [],
 				}),
 		} as unknown as AchievementsProvider;
-		const context = createContext();
+		const context = createEventContext();
 		const achievementMap = context.activity.m_AchievementMap;
 		const existing = new Map<string, AppAchievement>();
 
@@ -200,7 +200,7 @@ describe("user news feed event handlers", () => {
 		await expect(
 			new AchievementUnlockedUserNewsEventHandler(provider).createFromFeed(
 				[],
-				createContext(),
+				createEventContext(),
 			),
 		).resolves.toEqual([]);
 
@@ -250,7 +250,7 @@ describe("user news feed event handlers", () => {
 					rtime: 50,
 				},
 			];
-			const context = createContext();
+			const context = createEventContext();
 			const result = await new AchievementUnlockedUserNewsEventHandler(
 				provider,
 			).createFromFeed(events, context);
