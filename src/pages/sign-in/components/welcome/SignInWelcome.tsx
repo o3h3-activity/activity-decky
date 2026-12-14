@@ -4,6 +4,7 @@ import { PageLayout } from "@components/PageLayout";
 import { DialogButton, DialogButtonPrimary, Focusable } from "@decky/ui";
 import { useValue } from "@legendapp/state/react";
 import { accountStore } from "@stores/account";
+import { supportedPlatformNames } from "@utils/supportedPlatforms";
 import {
 	type ReactElement,
 	type ReactNode,
@@ -65,7 +66,7 @@ type WelcomeSlide = Readonly<{
 const SLIDES: readonly WelcomeSlide[] = [
 	{
 		body: "See what your friends have been playing, share comments, and follow your RetroAchievements progress, right on the game’s Steam page.",
-		note: "Supports PlayStation, PlayStation 2, and PSP games.",
+		note: `Supports ${supportedPlatformNames} games.`,
 		preview: <WelcomeGamePreview />,
 		title: "Steam social features for your non-Steam games",
 	},

@@ -7,6 +7,7 @@
 			"@stores/*": ["./src/stores/*"],
 			"@pages": ["./src/pages/index.ts"],
 			"@pages/*": ["./src/pages/*"],
+			"@shared/*": ["./py_modules/shared/*"],
 			"@steam": ["./src/steam/index.ts"],
 			"@steam/*": ["./src/steam/*"],
 			"@typings/*": ["./src/types/*"],

@@ -1,3 +1,4 @@
+import type { SupportedPlatform } from "@utils/supportedPlatforms";
 import { rpc } from "./rpc/transport";
 
 /** First-run hashing of a whole shortcut library. A retry after this deadline joins the backend's still-running hash of each ROM instead of hashing it again. */
@@ -10,7 +11,7 @@ export type GameIdentityResult = {
 	/** Exact standalone file checksum for Activity; not the RetroAchievements hash. */
 	file_md5?: string;
 	game_identity_md5: string;
-	platform: "nes" | "ps1" | "ps2" | "psp" | "snes";
+	platform: SupportedPlatform;
 	/** RetroAchievements console ID, not the game's ID. */
 	rcheevos_id: number;
 	serial: null | string;

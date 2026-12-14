@@ -13,6 +13,7 @@ export default defineConfig({
 			"@stores": resolve("./src/stores"),
 			"@pages/": `${resolve("./src/pages")}/`,
 			"@pages": resolve("./src/pages/index.ts"),
+			"@shared": resolve("./py_modules/shared"),
 			"@steam/": `${resolve("./src/steam")}/`,
 			"@steam": resolve("./src/steam/index.ts"),
 			"@typings": resolve("./src/types"),

@@ -96,6 +96,7 @@ export default defineConfig({
 			"@components": path.resolve(import.meta.dirname, "src/components"),
 			"@stores": path.resolve(import.meta.dirname, "src/stores"),
 			"@pages": path.resolve(import.meta.dirname, "src/pages"),
+			"@shared": path.resolve(import.meta.dirname, "py_modules/shared"),
 			"@steam": path.resolve(import.meta.dirname, "src/steam"),
 			"@typings": path.resolve(import.meta.dirname, "src/types"),
 			"@ui": path.resolve(import.meta.dirname, "src/ui"),
