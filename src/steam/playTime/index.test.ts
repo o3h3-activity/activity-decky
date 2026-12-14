@@ -11,6 +11,7 @@ import type { Games } from "@steam/games";
 import { RomIdentity, Game, GameRelease } from "@steam/games/game";
 import { accountStore } from "@stores/account";
 import { playTimeSyncStore } from "@stores/playTimeSync";
+import logger from "@utils/logger";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PlayTime } from "./index";
 
@@ -475,6 +476,38 @@ describe("PlayTime sync", () => {
 		await vi.advanceTimersByTimeAsync(RETRY_BASE_DELAY_MS);
 		expect(entries).toEqual([]);
 		expect(mocks.record).toHaveBeenCalledTimes(2);
+	});
+
+	it("backs off after a failed outbox read instead of re-reading for a commit made during it", async () => {
+		vi.useFakeTimers();
+		vi.spyOn(Math, "random").mockReturnValue(1);
+		vi.mocked(logger.error).mockClear();
+		const failedRead = Promise.withResolvers<PendingPlaytime[]>();
+
+		mocks.pending.mockReturnValueOnce(failedRead.promise);
+		mount();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(mocks.pending).toHaveBeenCalledOnce();
+
+		supportedCommit();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(mocks.enqueue).toHaveBeenCalledOnce();
+
+		failedRead.reject(new Error("outbox unavailable"));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(logger.error).toHaveBeenCalledWith(
+			"[PlayTime] Failed to replay pending intervals",
+			expect.any(Error),
+		);
+
+		await vi.advanceTimersByTimeAsync(RETRY_BASE_DELAY_MS - 1);
+		expect(mocks.pending).toHaveBeenCalledOnce();
+		expect(mocks.record).not.toHaveBeenCalled();
+
+		await vi.advanceTimersByTimeAsync(1);
+		expect(mocks.pending).toHaveBeenCalledTimes(2);
+		expect(mocks.record).toHaveBeenCalledOnce();
+		expect(entries).toEqual([]);
 	});
 
 	it("continues after one recognition failure and retries only that entry", async () => {

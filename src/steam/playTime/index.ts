@@ -28,7 +28,13 @@ export class PlayTime {
 	private mounted = false;
 
 	private readonly onInterval = (event: Event): void => {
-		void this.handle(event);
+		const generation = this.collectionGeneration;
+
+		this.handle(event, generation).catch((error: unknown) => {
+			if (this.isCurrent(generation)) {
+				logger.error("[PlayTime] Failed to collect interval", error);
+			}
+		});
 	};
 
 	/** Invalidates in-flight collection only after collection becomes forbidden. */
@@ -96,7 +102,7 @@ export class PlayTime {
 		return this.collectionGeneration === generation && this.canCollect();
 	}
 
-	private async handle(event: Event): Promise<void> {
+	private async handle(event: Event, generation: number): Promise<void> {
 		const { account } = this;
 		const interval = parsePlayTimeInterval(event);
 
@@ -104,28 +110,20 @@ export class PlayTime {
 			return;
 		}
 
-		const generation = this.collectionGeneration;
+		const game = await this.games.get(interval.appId);
 
-		try {
-			const game = await this.games.get(interval.appId);
+		if (!this.isCurrent(generation) || !game?.rom) {
+			return;
+		}
 
-			if (!this.isCurrent(generation) || !game?.rom) {
-				return;
-			}
+		const added = await account.queue.add(
+			interval.appId,
+			interval.startedAt,
+			interval.endedAt,
+		);
 
-			const added = await account.queue.add(
-				interval.appId,
-				interval.startedAt,
-				interval.endedAt,
-			);
-
-			if (added && this.isCurrent(generation)) {
-				account.sync.requestFlush();
-			}
-		} catch (error: unknown) {
-			if (this.isCurrent(generation)) {
-				logger.error("[PlayTime] Failed to collect interval", error);
-			}
+		if (added && this.isCurrent(generation)) {
+			account.sync.requestFlush();
 		}
 	}
 }

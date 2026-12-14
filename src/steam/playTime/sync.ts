@@ -55,7 +55,11 @@ export class PlayTimeSync {
 
 		if (!this.flushing) {
 			this.flushing = true;
-			void this.flush();
+			this.flush().catch((error: unknown) => {
+				if (this.canSync()) {
+					logger.error("[PlayTime] Failed to replay pending intervals", error);
+				}
+			});
 		}
 	};
 
@@ -111,35 +115,39 @@ export class PlayTimeSync {
 		return generation === this.generation && this.canSync();
 	}
 
-	/** Runs one serial drain, preserving requests raised by commits during an in-flight upload. */
+	/**
+	 * Runs one serial drain, preserving requests raised by commits during an in-flight upload.
+	 * A failed outbox read rejects after scheduling a backed-off retry.
+	 */
 	private async flush(): Promise<void> {
-		if (!this.canSync()) {
-			this.flushing = false;
-
-			return;
-		}
-
-		if (Network.isOnline() === false) {
-			this.flushRequested = false;
-			this.flushing = false;
-			this.scheduleRetry();
-
-			return;
-		}
-
-		this.retryTimer.cancel();
 		let settled = false;
 
 		try {
+			if (!this.canSync()) {
+				return;
+			}
+
+			if (Network.isOnline() === false) {
+				this.flushRequested = false;
+
+				return;
+			}
+
+			this.retryTimer.cancel();
 			settled = await this.drain();
 		} catch (error: unknown) {
-			if (this.canSync()) {
-				logger.error("[PlayTime] Failed to read pending intervals", error);
-			}
+			// Back off instead of immediately re-entering a failed host or queue read.
+			this.flushRequested = false;
+
+			throw error;
 		} finally {
 			this.flushing = false;
+			this.scheduleNext(settled);
 		}
+	}
 
+	/** Drains again for requests raised mid-pass; otherwise resets or extends the backoff. */
+	private scheduleNext(settled: boolean): void {
 		if (!this.canSync()) {
 			return;
 		}

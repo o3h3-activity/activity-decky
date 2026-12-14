@@ -21,7 +21,6 @@ export class RetryTimer {
 				this.timer = undefined;
 				retry();
 			},
-			// eslint-disable-next-line sonarjs/pseudo-random -- Retry jitter, not a secret.
 			delay / 2 + (Math.random() * delay) / 2,
 		);
 	}
