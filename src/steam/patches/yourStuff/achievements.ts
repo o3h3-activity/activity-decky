@@ -259,7 +259,14 @@ export class SteamYourStuffAchievementsPatcher {
 
 				if (!cached) {
 					if (this.provider.shouldFetch(appId)) {
-						void this.ensureAchievements(store, appId);
+						this.ensureAchievements(store, appId).catch((error: unknown) => {
+							if (!this.scope.signal.aborted) {
+								logger.error(
+									`[Achievements] Failed to load app ${appId}`,
+									error,
+								);
+							}
+						});
 					}
 
 					return fromStore &&
@@ -614,7 +621,7 @@ export class SteamYourStuffAchievementsPatcher {
 			return;
 		}
 
-		void client.resetQueries({
+		client.resetQueries({
 			predicate: (query: QueryCacheEntry) => {
 				const [area, appId] = query.queryKey ?? [];
 

@@ -17,7 +17,15 @@ import type {
 	SteamQueryClient,
 } from "@typings/queryClient";
 import type logger from "@utils/logger";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	type Mock,
+	vi,
+} from "vitest";
 import { SteamYourStuffAchievementsPatcher } from "./achievements";
 
 type PatchCallback = (this: unknown, args: unknown[]) => unknown;
@@ -165,8 +173,24 @@ function createClient(): SteamQueryClient & {
 	};
 }
 
+type AchievementServiceMock = Record<
+	| "GetGameAchievements"
+	| "GetGlobalAchievementPercentages"
+	| "GetUserAchievements",
+	Mock<() => unknown>
+>;
+
+/** A declaration so hoisted `mocks` can call it; each test gets a fresh service so mock state cannot leak. */
+function createAchievementService(): AchievementServiceMock {
+	return {
+		GetGameAchievements: vi.fn<() => unknown>(),
+		GetGlobalAchievementPercentages: vi.fn<() => unknown>(),
+		GetUserAchievements: vi.fn<() => unknown>(),
+	};
+}
+
 const mocks = vi.hoisted(() => ({
-	achievementService: undefined as unknown,
+	achievementService: createAchievementService(),
 	authorizationChanged: undefined as
 		| ((state: DeviceAuthorizationState) => void)
 		| undefined,
@@ -256,6 +280,7 @@ vi.mock(
 				debug: vi.fn<(...args: unknown[]) => void>(),
 				error: vi.fn<(...args: unknown[]) => void>(),
 				info: vi.fn<(...args: unknown[]) => void>(),
+				isDebugEnabled: () => false,
 				once: { debug: vi.fn<(...args: unknown[]) => void>() },
 			},
 		}) as unknown as LoggerModule,
@@ -280,6 +305,13 @@ function createProvider(): AchievementsProvider {
 	} as unknown as AchievementsProvider;
 }
 
+function expectUncheckedArtwork(detail: string): void {
+	const artwork = steamIntegrationStore.session.get()?.achievementArtwork;
+
+	expect(artwork?.state).toBe("notChecked");
+	expect(artwork?.detail).toContain(detail);
+}
+
 function invalidateProvider(): void {
 	mocks.invalidationVersion += 1;
 	mocks.providerInvalidated?.();
@@ -289,16 +321,33 @@ function createGames(): Games {
 	return { isSupported: mocks.isSupported } as unknown as Games;
 }
 
-function invoke<T = unknown>(method: string, args: unknown[]): T {
+type NativePatchResponses = {
+	GetGameAchievements: NativeSchemaResponse;
+	GetUserAchievements: NativeUserResponse;
+};
+
+function invoke<K extends keyof NativePatchResponses>(
+	method: K,
+	args: unknown[],
+): Promise<NativePatchResponses[K]> | symbol;
+function invoke(method: string, args: unknown[]): unknown;
+
+function invoke(method: string, args: unknown[]): unknown {
 	const callback = mocks.callbacks.get(method);
 
 	if (!callback) {
 		throw new Error(`Missing ${method} patch`);
 	}
 
-	const result = callback(args);
+	return callback(args);
+}
 
-	return result as T;
+function requireHandled<T>(response: symbol | T): T {
+	if (typeof response === "symbol") {
+		throw new TypeError("Expected the achievement patch to handle the request");
+	}
+
+	return response;
 }
 
 async function installPatcher(
@@ -319,6 +368,7 @@ async function installPatcher(
 beforeEach(() => {
 	endIntegrationSession = startTestIntegrationSession();
 	vi.clearAllMocks();
+	mocks.achievementService = createAchievementService();
 	mocks.queryClient = undefined;
 	mocks.authorizationChanged = undefined;
 	mocks.providerInvalidated = undefined;
@@ -326,11 +376,6 @@ beforeEach(() => {
 	mocks.progress.mockReset();
 	mocks.callbacks.clear();
 	mocks.getAppData.mockReset();
-	mocks.achievementService = {
-		GetGameAchievements: vi.fn<() => unknown>(),
-		GetGlobalAchievementPercentages: vi.fn<() => unknown>(),
-		GetUserAchievements: vi.fn<() => unknown>(),
-	};
 
 	mocks.isAppShortcut.mockReturnValue(true);
 	mocks.isSupported.mockReturnValue(false);
@@ -428,9 +473,7 @@ describe("SteamYourStuffAchievementsPatcher provider invalidation", () => {
 		mocks.isSupported.mockReturnValue(true);
 		mocks.getAchievements.mockResolvedValue(MAPPED_ACHIEVEMENTS);
 		const patcher = await installPatcher();
-		const request = invoke<Promise<unknown>>("GetMyAchievementsForApp", [
-			SUPPORTED_SHORTCUT_ID,
-		]);
+		const request = invoke("GetMyAchievementsForApp", [SUPPORTED_SHORTCUT_ID]);
 
 		invalidateProvider();
 		await request;
@@ -446,10 +489,10 @@ describe("SteamYourStuffAchievementsPatcher provider invalidation", () => {
 		mocks.isSupported.mockReturnValue(true);
 		mocks.getAchievements.mockReturnValue(pending.promise);
 		const patcher = await installPatcher();
-		const request = invoke<Promise<NativeSchemaResponse>>(
-			"GetGameAchievements",
-			[undefined, { appid: SUPPORTED_SHORTCUT_ID }],
-		);
+		const request = invoke("GetGameAchievements", [
+			undefined,
+			{ appid: SUPPORTED_SHORTCUT_ID },
+		]);
 
 		invalidateProvider();
 		pending.resolve(MAPPED_ACHIEVEMENTS);
@@ -537,10 +580,10 @@ describe("RetroAchievements account invalidation through Steam", () => {
 			invoke("GetAchievements", [SUPPORTED_SHORTCUT_ID]);
 			await vi.advanceTimersByTimeAsync(1);
 			expect(appData.details.achievements).toBe(mapped?.details);
-			const request = invoke<Promise<NativeSchemaResponse>>(
-				"GetGameAchievements",
-				[undefined, { appid: pendingAppId }],
-			);
+			const request = invoke("GetGameAchievements", [
+				undefined,
+				{ appid: pendingAppId },
+			]);
 
 			await Promise.resolve();
 			expect(mocks.progress).toHaveBeenCalledWith(`/roms/${pendingAppId}.iso`);
@@ -681,19 +724,22 @@ describe("SteamYourStuffAchievementsPatcher native Your Stuff queries", () => {
 		const patcher = await installPatcher();
 
 		await expect(
-			invoke<Promise<NativeSchemaResponse>>("GetGameAchievements", [
+			invoke("GetGameAchievements", [
 				undefined,
 				{ appid: SUPPORTED_SHORTCUT_ID },
 			]),
 		).rejects.toBeInstanceOf(Error);
 
 		mocks.getAchievements.mockResolvedValue(MAPPED_ACHIEVEMENTS);
-		const response = await invoke<Promise<NativeSchemaResponse>>(
-			"GetGameAchievements",
-			[undefined, { appid: SUPPORTED_SHORTCUT_ID }],
-		);
+		const response = await invoke("GetGameAchievements", [
+			undefined,
+			{ appid: SUPPORTED_SHORTCUT_ID },
+		]);
 
-		expect(response.Body().toObject()).toEqual({ achievements: [] });
+		expect(requireHandled(response).Body().toObject()).toEqual({
+			achievements: [],
+		});
+
 		patcher.unMount();
 	});
 
@@ -723,7 +769,7 @@ describe("SteamYourStuffAchievementsPatcher native Your Stuff queries", () => {
 		mocks.getAchievements.mockResolvedValue(MAPPED_ACHIEVEMENTS);
 		const patcher = await installPatcher();
 
-		await invoke<Promise<NativeUserResponse>>("GetUserAchievements", [
+		await invoke("GetUserAchievements", [
 			undefined,
 			{ appid: SUPPORTED_SHORTCUT_ID, steamid: ACTIVITY_STEAM_ID },
 		]);
@@ -773,7 +819,7 @@ describe("SteamYourStuffAchievementsPatcher native Your Stuff queries", () => {
 		mocks.getAchievements.mockResolvedValue(MAPPED_BADGE_ACHIEVEMENTS);
 		const patcher = await installPatcher();
 
-		await invoke<Promise<NativeSchemaResponse>>("GetGameAchievements", [
+		await invoke("GetGameAchievements", [
 			undefined,
 			{ appid: SUPPORTED_SHORTCUT_ID },
 		]);
@@ -890,25 +936,14 @@ describe("SteamYourStuffAchievementsPatcher native Your Stuff queries", () => {
 			});
 
 			mocks.queryClient = client;
-			await invoke<Promise<NativeSchemaResponse>>("GetGameAchievements", [
-				undefined,
-				{ appid: appId },
-			]);
+			await invoke("GetGameAchievements", [undefined, { appid: appId }]);
 
-			expect(
-				steamIntegrationStore.session.get()?.achievementArtwork,
-			).toMatchObject({
-				detail: expect.stringContaining("Open the achievements"),
-				state: "notChecked",
-			});
+			expectUncheckedArtwork("Open the achievements");
 
 			client.succeedQuery(key, { ...schema, groups: [] });
 			const unchecked = steamIntegrationStore.session.get()?.achievementArtwork;
 
-			expect(unchecked).toMatchObject({
-				detail: expect.stringContaining("no provider badge images"),
-				state: "notChecked",
-			});
+			expectUncheckedArtwork("no provider badge images");
 
 			client.setQueryData(key, schema);
 			expect(steamIntegrationStore.session.get()?.achievementArtwork).toEqual(
@@ -994,18 +1029,21 @@ describe("SteamYourStuffAchievementsPatcher native Your Stuff queries", () => {
 		mocks.getAchievements.mockResolvedValue(mapped);
 		const patcher = await installPatcher();
 
-		const schema = await invoke<Promise<NativeSchemaResponse>>(
-			"GetGameAchievements",
-			[undefined, { appid: SUPPORTED_SHORTCUT_ID, language: "english" }],
-		);
-		const user = await invoke<Promise<NativeUserResponse>>(
-			"GetUserAchievements",
-			[undefined, { appid: SUPPORTED_SHORTCUT_ID, steamid: ACTIVITY_STEAM_ID }],
-		);
+		const schema = await invoke("GetGameAchievements", [
+			undefined,
+			{ appid: SUPPORTED_SHORTCUT_ID, language: "english" },
+		]);
+		const user = await invoke("GetUserAchievements", [
+			undefined,
+			{ appid: SUPPORTED_SHORTCUT_ID, steamid: ACTIVITY_STEAM_ID },
+		]);
 
-		expect(schema.GetEResult()).toBe(1);
-		expect(schema.Hdr().transport_error()).toBe(0);
-		expect(schema.Body().toObject()).toEqual({
+		const schemaResponse = requireHandled(schema);
+		const userResponse = requireHandled(user);
+
+		expect(schemaResponse.GetEResult()).toBe(1);
+		expect(schemaResponse.Hdr().transport_error()).toBe(0);
+		expect(schemaResponse.Body().toObject()).toEqual({
 			achievements: [
 				{
 					archived: false,
@@ -1033,7 +1071,7 @@ describe("SteamYourStuffAchievementsPatcher native Your Stuff queries", () => {
 		});
 
 		expect(
-			user
+			userResponse
 				.Body()
 				.achievements()
 				.map((achievement) => ({
@@ -1047,7 +1085,7 @@ describe("SteamYourStuffAchievementsPatcher native Your Stuff queries", () => {
 		]);
 
 		expect(
-			user
+			userResponse
 				.Body()
 				.groups()
 				.map((group) => ({
@@ -1057,7 +1095,7 @@ describe("SteamYourStuffAchievementsPatcher native Your Stuff queries", () => {
 				})),
 		).toEqual([{ completed_achievements: 1, groupid: 0, is_achievable: true }]);
 
-		expect(user.Hdr().transport_error()).toBe(0);
+		expect(userResponse.Hdr().transport_error()).toBe(0);
 		expect(
 			invoke("GetUserAchievements", [
 				undefined,

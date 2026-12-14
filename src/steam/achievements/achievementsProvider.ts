@@ -203,9 +203,11 @@ export abstract class AchievementsProvider {
 			.slice(0, HIGHLIGHT_COUNT);
 		const vecAchievedHidden = achievedItems.filter((item) => item.bHidden);
 
-		logger.debug(
-			`[Achievements][${this.name}] Mapped: nTotal=${all.length}, nAchieved=${achievedItems.length}, vecHighlight=${vecHighlight.map((a) => a.strName).join(", ")}`,
-		);
+		if (logger.isDebugEnabled()) {
+			logger.debug(
+				`[Achievements][${this.name}] Mapped: nTotal=${all.length}, nAchieved=${achievedItems.length}, vecHighlight=${vecHighlight.map((a) => a.strName).join(", ")}`,
+			);
+		}
 
 		return {
 			details: {

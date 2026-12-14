@@ -8,9 +8,10 @@ const mocks = vi.hoisted(() => ({
 		| undefined,
 	progress: vi.fn<(path: string) => Promise<unknown>>(),
 	logger: {
-		debug: vi.fn<() => void>(),
+		debug: vi.fn<(message: string) => void>(),
 		error: vi.fn<() => void>(),
 		info: vi.fn<() => void>(),
+		isDebugEnabled: vi.fn<() => boolean>(() => false),
 		once: { debug: vi.fn<() => void>() },
 	},
 }));
@@ -79,18 +80,28 @@ beforeEach(() => {
 });
 
 describe("RetroAchievements game discovery", () => {
-	it("maps achievements for the ROM the shortcut launches", async () => {
-		const provider = new RetroAchievements({
-			get: async (appId) => Game.launching(appId, "/roms/current.iso"),
-		});
+	it.each([false, true])(
+		"maps the launched ROM's achievements with debug logging set to %s",
+		async (debugEnabled) => {
+			mocks.logger.isDebugEnabled.mockReturnValueOnce(debugEnabled);
+			const provider = new RetroAchievements({
+				get: async (appId) => Game.launching(appId, "/roms/current.iso"),
+			});
 
-		const achievements = await provider.getAchievements(SHORTCUT_WITH_PATH);
+			const achievements = await provider.getAchievements(SHORTCUT_WITH_PATH);
 
-		expect(achievements?.details.nTotal).toBe(1);
-		expect(achievements?.platformAchievements[0].name).toBe("Explorer");
-		expect(mocks.progress).toHaveBeenCalledWith("/roms/current.iso");
-		provider.unMount();
-	});
+			expect(achievements?.details.nTotal).toBe(1);
+			expect(achievements?.platformAchievements[0].name).toBe("Explorer");
+			expect(mocks.progress).toHaveBeenCalledWith("/roms/current.iso");
+			expect(
+				mocks.logger.debug.mock.calls.some(([message]) =>
+					message.includes("vecHighlight=Explorer"),
+				),
+			).toBe(debugEnabled);
+
+			provider.unMount();
+		},
+	);
 
 	it("does not request achievements when the shortcut launches no ROM", async () => {
 		const provider = new RetroAchievements({ get: async () => undefined });
