@@ -1,4 +1,5 @@
 /* oxlint-disable vitest/prefer-strict-boolean-matchers -- Conflicts with the required prefer-to-be-truthy/falsy rules. */
+import { setImmediate } from "node:timers/promises";
 import {
 	type GameRecognitionResult,
 	RECOGNITION_BATCH_SIZE,
@@ -337,6 +338,44 @@ describe("Games.mount", () => {
 			identity.identify.mock.calls[0][0].map(({ appId }) => appId),
 		).toEqual([ICO_ID, FINAL_FANTASY_ID]);
 	});
+
+	it.each([
+		[ICO_ID, FINAL_FANTASY_ID],
+		[FINAL_FANTASY_ID, ICO_ID],
+	])(
+		"waits for both in-flight batches when preloading %i then %i",
+		async (first, second) => {
+			identity.shortcuts = [first, second];
+			const games = new Games(identity);
+			const icoRead = Promise.withResolvers<string>();
+			const finalFantasyRead = Promise.withResolvers<string>();
+
+			identity.locate
+				.mockReturnValueOnce(icoRead.promise)
+				.mockReturnValueOnce(finalFantasyRead.promise);
+
+			const ico = games.get(ICO_ID);
+
+			// Start the second lookup in a different turn so it cannot join Ico's batch.
+			await setImmediate();
+			const finalFantasy = games.get(FINAL_FANTASY_ID);
+
+			await setImmediate();
+
+			const onMounted = vi.fn<() => void>();
+			const mounting = games.mount().then(onMounted);
+
+			icoRead.resolve(ICO_PATH);
+			await ico;
+			await setImmediate();
+			expect(onMounted).not.toHaveBeenCalled();
+
+			finalFantasyRead.resolve(FINAL_FANTASY_PATH);
+			await Promise.all([finalFantasy, mounting]);
+			expect(onMounted).toHaveBeenCalledOnce();
+			expect(identity.locate).toHaveBeenCalledTimes(2);
+		},
+	);
 
 	it("serves later lookups without asking Steam again", async () => {
 		const games = new Games(identity);

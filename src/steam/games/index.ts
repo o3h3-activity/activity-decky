@@ -56,8 +56,8 @@ export class Games implements SessionResource {
 	isSupported(appId: number): boolean {
 		const game = this.games.get(appId);
 
-		if (isNil(game)) {
-			void this.load([appId]);
+		if (isNil(game) && !this.scope.signal.aborted && !this.isKnown(appId)) {
+			this.enqueue([appId]);
 		}
 
 		return !isNil(game?.rom);
@@ -122,7 +122,17 @@ export class Games implements SessionResource {
 			this.enqueue(unknown);
 		}
 
-		await Promise.all(appIds.map(async (appId) => this.loading.get(appId)));
+		const batches = new Set<Promise<void>>();
+
+		for (const appId of appIds) {
+			const batch = this.loading.get(appId);
+
+			if (batch) {
+				batches.add(batch);
+			}
+		}
+
+		await Promise.all(batches);
 	}
 
 	private enqueue(appIds: readonly number[]): void {
@@ -159,7 +169,7 @@ export class Games implements SessionResource {
 
 	private async loadBatch(appIds: readonly number[]): Promise<void> {
 		const located = await Promise.all(
-			appIds.map(async (appId) => this.locate(appId)),
+			appIds.map((appId) => this.locate(appId)),
 		);
 		const games = located.filter((game): game is Game => !isNil(game));
 
