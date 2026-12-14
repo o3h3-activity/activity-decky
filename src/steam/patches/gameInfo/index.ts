@@ -1,6 +1,7 @@
 /* oxlint-disable no-warning-comments */
 
 import type { RedirectRoute } from "@steam/patches/requests/requestPatcher";
+import { DECIMAL_DIGITS } from "@utils/regex";
 
 /**
  * Matches the `libraryappdetails` request used by Steam's game-info view.
@@ -19,7 +20,7 @@ export class SteamGameInfoRoute {
 		const { searchParams } = new URL(url, "https://steamcommunity.com");
 		const rawAppid = searchParams.get("appid");
 
-		if (!rawAppid || !/^\d+$/u.test(rawAppid)) {
+		if (!rawAppid || !DECIMAL_DIGITS.test(rawAppid)) {
 			return { shouldBeRedirected: false };
 		}
 

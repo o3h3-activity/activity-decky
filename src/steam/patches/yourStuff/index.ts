@@ -10,8 +10,10 @@ import type { RedirectRoute } from "@steam/patches/requests/requestPatcher";
  * request patcher to call Steam, even for a supported shortcut.
  */
 export class SteamYourStuffRoute {
+	private static readonly BADGE_INFO_PATH = /ajaxgetbadgeinfo\/(\d+)/u;
+
 	static matchUrl(url: string): ReturnType<RedirectRoute["matchUrl"]> {
-		const match = /ajaxgetbadgeinfo\/(\d+)/u.exec(url);
+		const match = SteamYourStuffRoute.BADGE_INFO_PATH.exec(url);
 
 		if (!match) {
 			return { shouldBeRedirected: false };

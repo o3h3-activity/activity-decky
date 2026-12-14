@@ -11,20 +11,10 @@ import type {
 	VanityClanIdResponse,
 } from "@typings/activity";
 import type { SteamAjaxRequestConfig } from "@typings/steamAjaxRequest";
+import { DECIMAL_DIGITS } from "@utils/regex";
 import { isNil } from "es-toolkit";
 import { getAnnouncement, getAnnouncements } from "./announcementSource";
 import { SAMPLE_EVENT_CAPSULE } from "./eventImages";
-
-/** `/gid/<clanSteamId64>/ajaxgetvanityandclanid/` — clan SteamID64 in the path. */
-const VANITY_GID = /\/gid\/(\d+)\/ajaxgetvanityandclanid\//u;
-/** `/ogg/<appId>/ajaxgetvanityandclanid/` — official game group; app id in the path. */
-const VANITY_OGG = /\/ogg\/(\d+)\/ajaxgetvanityandclanid\//u;
-/** `/games/<vanity>/ajaxgetvanityandclanid/` — store vanity slug; no numeric id. */
-const VANITY_GAMES = /\/games\/[^/]+\/ajaxgetvanityandclanid\//u;
-/** `/groups/<vanity>/ajaxgetvanityandclanid/` — community group vanity slug; no numeric id. */
-const VANITY_GROUPS = /\/groups\/[^/]+\/ajaxgetvanityandclanid\//u;
-/** `/gid/<clanSteamId64>/ajaxgetpartnereventpermissions` — clan SteamID64; follow/edit rights. */
-const PERMISSIONS_GID = /\/gid\/(\d+)\/ajaxgetpartnereventpermissions/u;
 
 const PARTNER_EVENT_EXCLUDES = [
 	"ajaxgetpartnereventspageable",
@@ -37,7 +27,7 @@ function parseNumeric(value: unknown): number | undefined {
 		return value;
 	}
 
-	if (typeof value === "string" && /^\d+$/u.test(value)) {
+	if (typeof value === "string" && DECIMAL_DIGITS.test(value)) {
 		return Number(value);
 	}
 
@@ -136,14 +126,30 @@ function partnerEventPermissionsResponse(): SteamPartnerEventPermissionsResponse
  * they are left to Steam.
  */
 export class SteamVanityClanIdRoute {
+	/** `/gid/<clanSteamId64>/ajaxgetvanityandclanid/` — clan SteamID64 in the path. */
+	private static readonly VANITY_GID =
+		/\/gid\/(\d+)\/ajaxgetvanityandclanid\//u;
+
+	/** `/ogg/<appId>/ajaxgetvanityandclanid/` — official game group; app id in the path. */
+	private static readonly VANITY_OGG =
+		/\/ogg\/(\d+)\/ajaxgetvanityandclanid\//u;
+
+	/** `/games/<vanity>/ajaxgetvanityandclanid/` — store vanity slug; no numeric id. */
+	private static readonly VANITY_GAMES =
+		/\/games\/[^/]+\/ajaxgetvanityandclanid\//u;
+
+	/** `/groups/<vanity>/ajaxgetvanityandclanid/` — community group vanity slug; no numeric id. */
+	private static readonly VANITY_GROUPS =
+		/\/groups\/[^/]+\/ajaxgetvanityandclanid\//u;
+
 	static matchUrl(url: string): RedirectMatch {
-		const ogg = VANITY_OGG.exec(url);
+		const ogg = SteamVanityClanIdRoute.VANITY_OGG.exec(url);
 
 		if (ogg) {
 			return { appId: Number(ogg[1]), shouldBeRedirected: true };
 		}
 
-		const gid = VANITY_GID.exec(url);
+		const gid = SteamVanityClanIdRoute.VANITY_GID.exec(url);
 
 		if (gid) {
 			const clanAccountId = clanAccountIdFromSteamId64(gid[1]);
@@ -153,7 +159,10 @@ export class SteamVanityClanIdRoute {
 				: { clanAccountId, shouldBeRedirected: true };
 		}
 
-		if (VANITY_GAMES.test(url) || VANITY_GROUPS.test(url)) {
+		if (
+			SteamVanityClanIdRoute.VANITY_GAMES.test(url) ||
+			SteamVanityClanIdRoute.VANITY_GROUPS.test(url)
+		) {
 			return { shouldBeRedirected: true };
 		}
 
@@ -243,12 +252,16 @@ export class SteamAdjacentPartnerEventsRoute {
  * ownership, support, and admin fields stay false or empty.
  */
 export class SteamPartnerEventPermissionsRoute {
+	/** `/gid/<clanSteamId64>/ajaxgetpartnereventpermissions` — clan SteamID64; follow/edit rights. */
+	private static readonly PERMISSIONS_GID =
+		/\/gid\/(\d+)\/ajaxgetpartnereventpermissions/u;
+
 	static matchUrl(url: string): RedirectMatch {
 		if (!url.includes("ajaxgetpartnereventpermissions")) {
 			return { shouldBeRedirected: false };
 		}
 
-		const gid = PERMISSIONS_GID.exec(url);
+		const gid = SteamPartnerEventPermissionsRoute.PERMISSIONS_GID.exec(url);
 
 		if (gid) {
 			const clanAccountId = clanAccountIdFromSteamId64(gid[1]);

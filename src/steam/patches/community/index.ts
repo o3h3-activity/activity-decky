@@ -10,8 +10,10 @@ import type { RedirectRoute } from "@steam/patches/requests/requestPatcher";
  * Matching a supported shortcut here does not mean its feed is replaced.
  */
 export class SteamCommunityRoute {
+	private static readonly COMMUNITY_FEED_PATH = /\/appcommunityfeed\/(\d+)/u;
+
 	static matchUrl(url: string): ReturnType<RedirectRoute["matchUrl"]> {
-		const match = /\/appcommunityfeed\/(\d+)/u.exec(url);
+		const match = SteamCommunityRoute.COMMUNITY_FEED_PATH.exec(url);
 
 		if (!match) {
 			return { shouldBeRedirected: false };

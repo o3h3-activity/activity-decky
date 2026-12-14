@@ -6,6 +6,8 @@ const DOUBLE_QUOTE_ESCAPABLE = new Set(['"', "\\", "$", "`"]);
 /** Wine maps the `Z:` drive onto the Linux filesystem root. */
 const WINE_ROOT_DRIVE = /^[Zz]:[/\\]/u;
 
+const WHITESPACE = /\s/u;
+
 /** ROM file extensions supported by the native identity and achievements APIs. */
 export const SUPPORTED_ROM_EXTENSIONS: ReadonlySet<string> = new Set([
 	".bin",
@@ -99,7 +101,7 @@ export function tokenizeLaunchCommand(launchCommand: string): string[] {
 		if (!isNil(quoted)) {
 			token += quoted;
 			inToken = true;
-		} else if (/\s/u.test(char)) {
+		} else if (WHITESPACE.test(char)) {
 			if (inToken) {
 				tokens.push(token);
 				token = "";
