@@ -169,7 +169,8 @@ class DeviceAuthorizationClient:
             task = self._credential_sync_task
             if task is None or task.done():
                 task = asyncio.create_task(
-                    self._refresh_retro_achievements_credentials()
+                    self._refresh_retro_achievements_credentials(),
+                    name="activity.auth.refresh",
                 )
                 self._credential_sync_task = task
         return await asyncio.shield(task)
@@ -243,7 +244,7 @@ class DeviceAuthorizationClient:
                 await self._error(MESSAGE_START_RATE_LIMITED)
                 return self.get_state()
             await self._set_state(self._blank_state("starting"))
-            self._task = asyncio.create_task(self._run())
+            self._task = asyncio.create_task(self._run(), name="activity.auth.poll")
             return self.get_state()
 
     async def cancel(self) -> DeviceAuthorizationState:

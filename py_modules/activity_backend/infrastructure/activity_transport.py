@@ -60,7 +60,8 @@ class ActivityApiClient:
                 method=method,
                 body=body,
                 bearer_token=token,
-            )
+            ),
+            name="activity.http",
         )
         try:
             return await asyncio.shield(request_task)
