@@ -41,7 +41,7 @@ See the [supported platform list](py_modules/shared/supportedPlatforms.json). Fo
 
 ## Installation
 
-[Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) must be installed first.
+Install a [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) release with Python 3.14, such as [v3.3.1](https://github.com/SteamDeckHomebrew/decky-loader/blob/v3.3.1/.github/workflows/build.yml). Decky supplies the plugin's interpreter; installing a newer system Python does not upgrade it.
 
 Install an `Activity.zip` release package through Decky Loader's manual ZIP installation option. To produce the package yourself, follow [Building an installable package](#building-an-installable-package).
 
@@ -64,8 +64,8 @@ The plugin settings show account status and game-detection availability. Enable 
 | --- | --- |
 | Node.js | 24, as used in CI |
 | pnpm | 12.21.0, as used in CI |
-| Python | 3.11 or newer; CI tests 3.11 and 3.14 |
-| [uv](https://docs.astral.sh/uv/) | Python environment and dependency management; CI uses 0.13.9 |
+| Python | CPython 3.14, selected by `.python-version` for local checks and CI |
+| [uv](https://docs.astral.sh/uv/) | Python environment and dependency management; CI uses 0.13.13 |
 | Git | Submodule checkout for `game-anatomy` |
 | [Decky CLI](https://github.com/SteamDeckHomebrew/cli) | Installable package builds; CI uses 0.0.8 |
 | Docker | Containerized native backend build |

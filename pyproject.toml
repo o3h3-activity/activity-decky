@@ -1,7 +1,7 @@
 [project]
 name = "activity-decky-backend"
 version = "0.0.1"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 dependencies = []
 
 [dependency-groups]
@@ -14,7 +14,7 @@ dev = [
 package = false
 
 [tool.ruff]
-target-version = "py311"
+target-version = "py314"
 line-length = 88
 unsafe-fixes = false
 include = ["main.py", "py_modules/**/*.py", "tests/**/*.py"]
@@ -35,6 +35,10 @@ max-complexity = 10
 max-branches = 12
 max-statements = 50
 
+[tool.ruff.lint.flake8-type-checking]
+# Dataclass fields expose their annotations at runtime.
+runtime-evaluated-decorators = ["dataclasses.dataclass"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["activity_backend"]
 
@@ -45,7 +49,7 @@ known-first-party = ["activity_backend"]
 [tool.basedpyright]
 include = ["main.py", "py_modules"]
 extraPaths = ["py_modules"]
-pythonVersion = "3.11"
+pythonVersion = "3.14"
 pythonPlatform = "Linux"
 typeCheckingMode = "strict"
 # Decky adds py_modules to sys.path; activity_backend is the backend package.
