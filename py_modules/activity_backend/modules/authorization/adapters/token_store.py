@@ -1,13 +1,15 @@
 """Settings-backed persistence for Activity session credentials."""
 
-from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import cast
-
-from activity_backend.shared import Settings
+from typing import TYPE_CHECKING, cast
 
 from ..expiry import is_expired
 from ..models import RetroAchievementsCredentials
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from activity_backend.shared import Settings
 
 ACCESS_TOKEN_SETTING = "activityAccessToken"  # noqa: S105 -- settings key, not a secret
 ACCESS_TOKEN_EXPIRES_AT_SETTING = "activityAccessTokenExpiresAt"  # noqa: S105

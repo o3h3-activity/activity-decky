@@ -1,8 +1,11 @@
 """Decky event adapter for device authorization state updates."""
 
+from typing import TYPE_CHECKING
+
 import decky
 
-from ..models import DeviceAuthorizationState
+if TYPE_CHECKING:
+    from ..models import DeviceAuthorizationState
 
 DEVICE_AUTHORIZATION_EVENT = "device_authorization_changed"
 

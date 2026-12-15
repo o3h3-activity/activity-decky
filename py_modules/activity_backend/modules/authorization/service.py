@@ -2,22 +2,30 @@
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable
-from logging import Logger
-from typing import Literal
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit, urlunsplit
 
-from .models import (
-    ActivityUser,
-    ApprovedToken,
-    DeviceAuthorizationState,
-    DeviceAuthorizationStatus,
-    DeviceGrant,
-    DevicePollResult,
-    RetroAchievementsCredentials,
-)
 from .polling import PollingCadence
-from .ports import AuthorizationStateEmitter, DeviceAuthorizationEndpoint, TokenStore
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+    from logging import Logger
+    from typing import Literal
+
+    from .models import (
+        ActivityUser,
+        ApprovedToken,
+        DeviceAuthorizationState,
+        DeviceAuthorizationStatus,
+        DeviceGrant,
+        DevicePollResult,
+        RetroAchievementsCredentials,
+    )
+    from .ports import (
+        AuthorizationStateEmitter,
+        DeviceAuthorizationEndpoint,
+        TokenStore,
+    )
 
 MESSAGE_UNREACHABLE = "Could not reach the Activity API."
 MESSAGE_START_RATE_LIMITED = "Too many sign-in attempts. Wait a moment, then try again."

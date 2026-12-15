@@ -1,16 +1,18 @@
 """Application ports for the authorization capability."""
 
 from collections.abc import Awaitable, Callable
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
-from .models import (
-    CurrentUserResult,
-    DeviceAuthorizationState,
-    DevicePollResult,
-    DeviceStartResult,
-    RetroAchievementsCredentials,
-    RetroAchievementsCredentialSyncResult,
-)
+from .models import DeviceAuthorizationState
+
+if TYPE_CHECKING:
+    from .models import (
+        CurrentUserResult,
+        DevicePollResult,
+        DeviceStartResult,
+        RetroAchievementsCredentials,
+        RetroAchievementsCredentialSyncResult,
+    )
 
 
 class TokenStore(Protocol):
@@ -94,4 +96,4 @@ class DeviceAuthorizationEndpoint(Protocol):
         ...
 
 
-AuthorizationStateEmitter = Callable[[DeviceAuthorizationState], Awaitable[None]]
+type AuthorizationStateEmitter = Callable[[DeviceAuthorizationState], Awaitable[None]]

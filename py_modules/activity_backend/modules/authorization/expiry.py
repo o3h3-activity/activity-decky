@@ -1,8 +1,11 @@
 """Pure expiry validation for persisted Activity credentials."""
 
-from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import TypeGuard
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from typing import TypeGuard
 
 
 def is_valid_expiry(value: object) -> TypeGuard[str]:

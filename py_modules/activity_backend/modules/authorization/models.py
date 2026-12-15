@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from typing import Literal, TypedDict
 
-DeviceAuthorizationStatus = Literal[
+type DeviceAuthorizationStatus = Literal[
     "signedOut", "starting", "pending", "signedIn", "denied", "expired", "error"
 ]
 
@@ -81,7 +81,7 @@ class DeviceStartFailure:
     http_status: int | None = None
 
 
-DeviceStartResult = DeviceStartSuccess | DeviceStartFailure
+type DeviceStartResult = DeviceStartSuccess | DeviceStartFailure
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,7 +115,7 @@ class DevicePollOutcome:
     http_status: int | None = None
 
 
-DevicePollResult = DevicePollSuccess | DevicePollOutcome
+type DevicePollResult = DevicePollSuccess | DevicePollOutcome
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,7 +135,7 @@ class CurrentUserFailure:
     http_status: int | None = None
 
 
-CurrentUserResult = CurrentUserSuccess | CurrentUserFailure
+type CurrentUserResult = CurrentUserSuccess | CurrentUserFailure
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,6 +155,6 @@ class RetroAchievementsCredentialSyncFailure:
     http_status: int | None = None
 
 
-RetroAchievementsCredentialSyncResult = (
+type RetroAchievementsCredentialSyncResult = (
     RetroAchievementsCredentialSyncSuccess | RetroAchievementsCredentialSyncFailure
 )

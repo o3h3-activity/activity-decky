@@ -1,28 +1,32 @@
 """Activity transport adapter for device authorization endpoints."""
 
-from typing import cast
-
-from activity_backend.shared import ActivityTransport, HttpJsonResponse
+from typing import TYPE_CHECKING, cast
 
 from ..expiry import is_valid_expiry
 from ..models import (
-    ActivityUser,
     ApprovedToken,
     CurrentUserFailure,
-    CurrentUserResult,
     CurrentUserSuccess,
     DeviceGrant,
     DevicePollOutcome,
-    DevicePollResult,
     DevicePollSuccess,
     DeviceStartFailure,
-    DeviceStartResult,
     DeviceStartSuccess,
     RetroAchievementsCredentials,
     RetroAchievementsCredentialSyncFailure,
-    RetroAchievementsCredentialSyncResult,
     RetroAchievementsCredentialSyncSuccess,
 )
+
+if TYPE_CHECKING:
+    from activity_backend.shared import ActivityTransport, HttpJsonResponse
+
+    from ..models import (
+        ActivityUser,
+        CurrentUserResult,
+        DevicePollResult,
+        DeviceStartResult,
+        RetroAchievementsCredentialSyncResult,
+    )
 
 DEVICE_START_PATH = "/api/v1/auth/device"
 DEVICE_TOKEN_PATH = "/api/v1/auth/device/token"  # noqa: S105 -- endpoint, not a secret
