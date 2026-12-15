@@ -1,14 +1,9 @@
 """SQLite transactional outbox for additive PlayTime delivery."""
 
-from __future__ import annotations
-
 import sqlite3
 from typing import TYPE_CHECKING, cast
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
-from ..playtime import PendingPlaytime, PlaytimeRequest, iter_utc_days
+from ..playtime import iter_utc_days
 from ..playtime_outbox import (
     BoundPlaytime,
     DeliveryState,
@@ -17,13 +12,15 @@ from ..playtime_outbox import (
 )
 from .playtime_database import PlaytimeDatabase
 
-_PendingRow = tuple[int, int, int, str | None, str | None, str | None]
-_BoundRow = tuple[int, str | None, str | None, str | None, DeliveryState]
-_ClaimRow = tuple[int, DeliveryState]
-_BatchIdRow = tuple[int]
-_IntervalIdRow = tuple[int]
-_CarryRow = tuple[int]
-_BatchSessionRow = tuple[str, int]
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from ..playtime import PendingPlaytime, PlaytimeRequest
+
+type _PendingRow = tuple[int, int, int, str | None, str | None, str | None]
+type _BoundRow = tuple[int, str | None, str | None, str | None, DeliveryState]
+type _ClaimRow = tuple[int, DeliveryState]
+type _BatchSessionRow = tuple[str, int]
 
 
 class SQLitePlaytimeOutbox:
@@ -180,7 +177,7 @@ class SQLitePlaytimeOutbox:
                 return state
 
             batch = cast(
-                "_BatchIdRow | None",
+                "tuple[int] | None",
                 connection.execute(
                     """
                     SELECT id FROM batches WHERE interval_id = ? AND state = 'pending'
@@ -231,7 +228,7 @@ class SQLitePlaytimeOutbox:
         """Remove an accepted batch and return whether its interval is complete."""
         with self._database.transaction() as connection:
             row = cast(
-                "_IntervalIdRow | None",
+                "tuple[int] | None",
                 connection.execute(
                     "SELECT interval_id FROM batches WHERE id = ?", (batch_id,)
                 ).fetchone(),
@@ -241,7 +238,7 @@ class SQLitePlaytimeOutbox:
             interval_id = row[0]
             _ = connection.execute("DELETE FROM batches WHERE id = ?", (batch_id,))
             remaining = cast(
-                "_BatchIdRow | None",
+                "tuple[int] | None",
                 connection.execute(
                     "SELECT id FROM batches WHERE interval_id = ? LIMIT 1",
                     (interval_id,),
@@ -258,7 +255,7 @@ class SQLitePlaytimeOutbox:
         """Return a definitely rejected batch to the retryable pending state."""
         with self._database.transaction() as connection:
             row = cast(
-                "_IntervalIdRow | None",
+                "tuple[int] | None",
                 connection.execute(
                     "SELECT interval_id FROM batches WHERE id = ?", (batch_id,)
                 ).fetchone(),
@@ -276,7 +273,7 @@ class SQLitePlaytimeOutbox:
         """Persist an indeterminate delivery, which must never auto-retry."""
         with self._database.transaction() as connection:
             row = cast(
-                "_IntervalIdRow | None",
+                "tuple[int] | None",
                 connection.execute(
                     "SELECT interval_id FROM batches WHERE id = ?", (batch_id,)
                 ).fetchone(),
@@ -305,7 +302,7 @@ class SQLitePlaytimeOutbox:
             request["started_at"], request["ended_at"]
         ):
             row = cast(
-                "_CarryRow | None",
+                "tuple[int] | None",
                 connection.execute(
                     """
                     SELECT milliseconds FROM carries

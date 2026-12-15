@@ -4,6 +4,7 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from threading import Barrier, Event
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 from backend_support import BackendTestCase
@@ -12,11 +13,13 @@ from activity_backend.modules.activity.adapters import playtime_database
 from activity_backend.modules.activity.adapters.sqlite_playtime import (
     SQLitePlaytimeOutbox,
 )
-from activity_backend.modules.activity.playtime import PlaytimeRequest
 from activity_backend.modules.activity.playtime_outbox import (
     PlaytimeBatch,
     PlaytimeStorageError,
 )
+
+if TYPE_CHECKING:
+    from activity_backend.modules.activity.playtime import PlaytimeRequest
 
 STEAM_ID = "account-a"
 GAME_ID = "a0b1c2d3-1234-4abc-8def-0123456789ab"
@@ -133,7 +136,7 @@ class SQLitePlaytimeOutboxTests(BackendTestCase):
         """Roll back interval and carry changes after a bind failure."""
         outbox = SQLitePlaytimeOutbox(self.outbox_path)
         self.assertTrue(outbox.enqueue(STEAM_ID, 42, 0, 1_600))
-        with sqlite3.connect(self.outbox_path) as connection:
+        with closing(sqlite3.connect(self.outbox_path, autocommit=True)) as connection:
             connection.execute(
                 """
                 CREATE TRIGGER reject_batch_session
@@ -147,7 +150,7 @@ class SQLitePlaytimeOutboxTests(BackendTestCase):
         with self.assertRaises(PlaytimeStorageError):
             outbox.bind(STEAM_ID, 42, self._request(0, 1_600))
 
-        with sqlite3.connect(self.outbox_path) as connection:
+        with closing(sqlite3.connect(self.outbox_path, autocommit=True)) as connection:
             connection.execute("DROP TRIGGER reject_batch_session")
 
         recreated = SQLitePlaytimeOutbox(self.outbox_path)
@@ -168,7 +171,7 @@ class SQLitePlaytimeOutboxTests(BackendTestCase):
         bound = outbox.bind(STEAM_ID, 42, self._request(0, 1_000))
         batch = outbox.claim(STEAM_ID, 42, bound.request)
         self.assertIsInstance(batch, PlaytimeBatch)
-        with sqlite3.connect(self.outbox_path) as connection:
+        with closing(sqlite3.connect(self.outbox_path, autocommit=True)) as connection:
             connection.execute(
                 """
                 CREATE TRIGGER reject_acknowledgement

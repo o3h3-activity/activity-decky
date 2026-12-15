@@ -1,7 +1,5 @@
 """SQLite connection and schema lifetime for the PlayTime outbox."""
 
-from __future__ import annotations
-
 import os
 import sqlite3
 import tempfile
@@ -9,11 +7,11 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from ..playtime_outbox import PlaytimeStorageError
+
 if TYPE_CHECKING:
     from collections.abc import Generator
     from typing import Final
-
-from ..playtime_outbox import PlaytimeStorageError
 
 _SCHEMA_TABLES: Final = frozenset({"intervals", "carries", "batches", "batch_sessions"})
 _SCHEMA_STATEMENTS: Final = (
@@ -80,7 +78,7 @@ class PlaytimeDatabase:
         self._creation_allowed: bool = True
 
     @contextmanager
-    def connection(self) -> Generator[sqlite3.Connection, None, None]:
+    def connection(self) -> Generator[sqlite3.Connection]:
         """Yield a configured connection and always close it."""
         try:
             connection: sqlite3.Connection = self._open()
@@ -96,17 +94,12 @@ class PlaytimeDatabase:
                 raise PlaytimeStorageError("Could not close PlayTime outbox") from error
 
     @contextmanager
-    def transaction(self) -> Generator[sqlite3.Connection, None, None]:
+    def transaction(self) -> Generator[sqlite3.Connection]:
         """Yield a FULL-durability write transaction."""
         try:
             with self.connection() as connection:
-                _ = connection.execute("BEGIN IMMEDIATE")
-                try:
+                with _immediate_transaction(connection):
                     yield connection
-                    connection.commit()
-                except BaseException:
-                    connection.rollback()
-                    raise
                 self._secure_sidecars()
         except (OSError, sqlite3.Error) as error:
             raise PlaytimeStorageError("Could not persist PlayTime outbox") from error
@@ -124,12 +117,7 @@ class PlaytimeDatabase:
         connection: sqlite3.Connection | None = None
         initialized = False
         try:
-            connection = sqlite3.connect(
-                self._path.absolute().as_uri() + "?mode=rw",
-                uri=True,
-                timeout=5,
-                isolation_level=None,
-            )
+            connection = _connect_existing(self._path)
             self._configure(connection)
             self._secure_sidecars()
             self._validate_schema(connection)
@@ -172,12 +160,7 @@ class PlaytimeDatabase:
             finally:
                 os.close(descriptor)
 
-            connection = sqlite3.connect(
-                temporary_path.absolute().as_uri() + "?mode=rw",
-                uri=True,
-                timeout=5,
-                isolation_level=None,
-            )
+            connection = _connect_existing(temporary_path)
             try:
                 self._configure(connection)
                 self._create_schema(connection)
@@ -229,14 +212,9 @@ class PlaytimeDatabase:
 
     def _create_schema(self, connection: sqlite3.Connection) -> None:
         """Create all schema objects as a single atomic first-use operation."""
-        _ = connection.execute("BEGIN IMMEDIATE")
-        try:
+        with _immediate_transaction(connection):
             for statement in _SCHEMA_STATEMENTS:
                 _ = connection.execute(statement)
-            connection.commit()
-        except BaseException:
-            connection.rollback()
-            raise
 
     @staticmethod
     def _validate_schema(connection: sqlite3.Connection) -> None:
@@ -261,3 +239,26 @@ class PlaytimeDatabase:
             # A concurrent SQLite connection can remove an optional sidecar.
             with suppress(FileNotFoundError):
                 os.chmod(sidecar, 0o600)
+
+
+@contextmanager
+def _immediate_transaction(connection: sqlite3.Connection) -> Generator[None]:
+    """Acquire the write lock up front; finish the transaction explicitly in SQL."""
+    _ = connection.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+        _ = connection.execute("COMMIT")
+    except BaseException:
+        # Some SQLite errors roll back the transaction themselves.
+        if connection.in_transaction:
+            _ = connection.execute("ROLLBACK")
+        raise
+
+
+def _connect_existing(path: Path) -> sqlite3.Connection:
+    return sqlite3.connect(
+        path.absolute().as_uri() + "?mode=rw",
+        uri=True,
+        timeout=5,
+        autocommit=True,
+    )
