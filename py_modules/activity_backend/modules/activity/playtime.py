@@ -1,14 +1,13 @@
 """Validated PlayTime intervals and UTC-day allocation primitives."""
 
-from __future__ import annotations
-
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, NotRequired, TypedDict
 
+from activity_backend.identifiers import is_uuid
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
-
-from activity_backend.identifiers import is_uuid
+    from typing import TypeGuard
 
 MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000
 _MAX_SAFE_INTEGER = (1 << 53) - 1
@@ -101,13 +100,9 @@ def iter_utc_days(started_at: int, ended_at: int) -> Iterator[tuple[str, int]]:
         current += duration
 
 
-def _interval(started_at: object, ended_at: object) -> tuple[int, int] | None:
+def _interval(start: object, end: object) -> tuple[int, int] | None:
     """Validate nondecreasing exact JavaScript-safe timestamps with UTC dates."""
-    if not (_timestamp(started_at) and _timestamp(ended_at)):
-        return None
-    start = started_at
-    end = ended_at
-    if not isinstance(start, int) or not isinstance(end, int) or end < start:
+    if not (_timestamp(start) and _timestamp(end)) or end < start:
         return None
     if _utc_day(start // MILLISECONDS_PER_DAY) is None:
         return None
@@ -116,7 +111,7 @@ def _interval(started_at: object, ended_at: object) -> tuple[int, int] | None:
     return start, end
 
 
-def _timestamp(value: object) -> bool:
+def _timestamp(value: object) -> TypeGuard[int]:
     """Accept only exact JavaScript-safe integer milliseconds."""
     return (
         isinstance(value, int)

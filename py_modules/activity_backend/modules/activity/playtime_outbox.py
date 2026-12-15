@@ -1,11 +1,14 @@
 """Durable delivery contract independent of the outbox storage engine."""
 
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
-from .playtime import PendingPlaytime, PlaytimeRequest, RecordPlaytimeSession
+from .playtime import PlaytimeRequest, RecordPlaytimeSession
 
-DeliveryState = Literal["pending", "in_flight", "held", "completed"]
+if TYPE_CHECKING:
+    from .playtime import PendingPlaytime
+
+type DeliveryState = Literal["pending", "in_flight", "held", "completed"]
 
 
 class PlaytimeStorageError(RuntimeError):

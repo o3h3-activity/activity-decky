@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import unittest
-from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 from backend_support import BackendTestCase
@@ -17,7 +17,11 @@ from activity_backend.modules.activity.playtime_outbox import (
 )
 from activity_backend.modules.activity.playtime_service import PlaytimeService
 from activity_backend.modules.activity.results import EndpointSuccess
-from activity_backend.modules.authorization.api import ActivityUser
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+    from activity_backend.modules.authorization.api import ActivityUser
 
 STEAM_ID = "account-a"
 GAME_ID = "a0b1c2d3-1234-4abc-8def-0123456789ab"

@@ -1,25 +1,11 @@
 """PlayTime RPC service backed by a durable delivery outbox."""
 
-from __future__ import annotations
-
 import asyncio
 from typing import TYPE_CHECKING
 
-from .playtime import (
-    PendingPlaytime,
-    PlaytimeRequest,
-    valid_pending_playtime,
-    valid_playtime_request,
-)
-from .playtime_outbox import PlaytimeBatch, PlaytimeOutbox, PlaytimeStorageError
-from .results import (
-    ApiFailure,
-    ApiResult,
-    EndpointFailure,
-    EndpointSuccess,
-    api_failure,
-    api_success,
-)
+from .playtime import valid_pending_playtime, valid_playtime_request
+from .playtime_outbox import PlaytimeStorageError
+from .results import EndpointSuccess, api_failure, api_success
 
 if TYPE_CHECKING:
     import logging
@@ -27,7 +13,10 @@ if TYPE_CHECKING:
 
     from activity_backend.modules.authorization.api import ActivityUser, Session
 
+    from .playtime import PendingPlaytime, PlaytimeRequest
+    from .playtime_outbox import PlaytimeBatch, PlaytimeOutbox
     from .ports import ActivityEndpoint
+    from .results import ApiFailure, ApiResult, EndpointFailure
 
 
 class PlaytimeService:
@@ -258,7 +247,7 @@ class PlaytimeService:
 
 def _is_definite_non_acceptance(result: ApiFailure) -> bool:
     """Only these statuses prove the atomic additive request was not accepted."""
-    return result["status"] in frozenset({401, 403, 404, 413, 415, 422, 429})
+    return result["status"] in {401, 403, 404, 413, 415, 422, 429}
 
 
 __all__ = ["PlaytimeService"]
