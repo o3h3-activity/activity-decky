@@ -1,18 +1,10 @@
 """Activity feed and comments RPC application service."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from activity_backend.identifiers import is_uuid
 
-from .results import (
-    ApiResult,
-    EndpointResult,
-    EndpointSuccess,
-    api_failure,
-    api_success,
-)
+from .results import EndpointSuccess, api_failure, api_success
 from .validation import valid_activity_query, valid_comment_payload
 
 if TYPE_CHECKING:
@@ -21,6 +13,7 @@ if TYPE_CHECKING:
     from activity_backend.modules.authorization.api import Session
 
     from .ports import ActivityEndpoint
+    from .results import ApiResult, EndpointResult
 
 
 class ActivityProxy:

@@ -1,11 +1,9 @@
 """HTTP translation for Activity feed, profile, and additive playtime operations."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from ..ports import ActivityEndpoint
-from ..results import EndpointFailure, EndpointResult, EndpointSuccess
+from ..results import EndpointFailure, EndpointSuccess
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -13,6 +11,7 @@ if TYPE_CHECKING:
     from activity_backend.shared import ActivityTransport
 
     from ..playtime import RecordPlaytimeSession
+    from ..results import EndpointResult
     from ..validation import ActivityQuery, CommentPayload
 
 ACTIVITY_PATH = "/api/v1/activity"

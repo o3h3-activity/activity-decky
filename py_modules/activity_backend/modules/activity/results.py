@@ -1,11 +1,9 @@
 """Public RPC envelopes and endpoint result models for activity operations."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Literal, TypedDict
 
-ApiErrorCode = Literal[
+type ApiErrorCode = Literal[
     "accountMismatch",
     "invalidRequest",
     "notSignedIn",
@@ -33,7 +31,7 @@ class ApiFailure(TypedDict):
     status: int
 
 
-ApiResult = ApiSuccess | ApiFailure
+type ApiResult = ApiSuccess | ApiFailure
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +50,7 @@ class EndpointFailure:
     status: int
 
 
-EndpointResult = EndpointSuccess | EndpointFailure
+type EndpointResult = EndpointSuccess | EndpointFailure
 
 
 def api_success(data: object) -> ApiSuccess:

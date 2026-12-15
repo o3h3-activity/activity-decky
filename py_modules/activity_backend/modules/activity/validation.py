@@ -1,7 +1,5 @@
 """Pure input-validation rules for activity and comment operations."""
 
-from __future__ import annotations
-
 from typing import TypedDict
 
 from activity_backend.identifiers import is_uuid
