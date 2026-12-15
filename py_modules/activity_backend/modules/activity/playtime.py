@@ -1,7 +1,7 @@
 """Validated PlayTime intervals and UTC-day allocation primitives."""
 
 from datetime import date, timedelta
-from typing import TYPE_CHECKING, NotRequired, TypedDict
+from typing import TYPE_CHECKING, NotRequired, ReadOnly, TypedDict
 
 from activity_backend.identifiers import is_uuid
 
@@ -18,11 +18,11 @@ _EPOCH_DATE = date(1970, 1, 1)
 class PlaytimeRequest(TypedDict):
     """Validated release-version interval expressed as exact epoch milliseconds."""
 
-    game_id: str
-    release_id: str
-    release_revision_id: str
-    started_at: int
-    ended_at: int
+    game_id: ReadOnly[str]
+    release_id: ReadOnly[str]
+    release_revision_id: ReadOnly[str]
+    started_at: ReadOnly[int]
+    ended_at: ReadOnly[int]
 
 
 class PendingPlaytime(TypedDict):
