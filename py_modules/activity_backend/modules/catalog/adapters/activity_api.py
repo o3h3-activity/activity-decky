@@ -1,7 +1,5 @@
 """Settings and HTTP adapters for catalog recognition."""
 
-from __future__ import annotations
-
 import math
 from dataclasses import replace
 from typing import TYPE_CHECKING, cast

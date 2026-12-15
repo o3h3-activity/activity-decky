@@ -1,6 +1,12 @@
 """Public identity capability API."""
 
-from .models import GameIdentity, IdentityLookup
+from .models import FileMetadataKey, GameIdentity, IdentityLookup, identity_cache_key
 from .service import GameIdentityBatch
 
-__all__ = ["GameIdentity", "GameIdentityBatch", "IdentityLookup"]
+__all__ = [
+    "FileMetadataKey",
+    "GameIdentity",
+    "GameIdentityBatch",
+    "IdentityLookup",
+    "identity_cache_key",
+]

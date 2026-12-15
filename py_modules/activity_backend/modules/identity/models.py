@@ -1,11 +1,13 @@
 """Identity value types and validation rules."""
 
 from dataclasses import dataclass
-from os import stat_result
 from pathlib import Path
-from typing import NotRequired, TypeAlias, TypedDict, cast
+from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
 from activity_backend.identifiers import Platform, is_md5, is_platform
+
+if TYPE_CHECKING:
+    from os import stat_result
 
 SUPPORTED_ROM_SUFFIXES = frozenset(
     {
@@ -24,7 +26,7 @@ SUPPORTED_ROM_SUFFIXES = frozenset(
 )
 
 
-FileMetadataKey: TypeAlias = tuple[str, int, int]
+type FileMetadataKey = tuple[str, int, int]
 
 
 class GameIdentity(TypedDict):

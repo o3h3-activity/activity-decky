@@ -1,16 +1,14 @@
 """RetroAchievements progress workflows."""
 
-from __future__ import annotations
-
 import asyncio
 from threading import Lock
 from typing import TYPE_CHECKING
 
+from activity_backend.modules.identity.api import FileMetadataKey, identity_cache_key
+
 if TYPE_CHECKING:
     import logging
-    from _thread import LockType
     from pathlib import Path
-    from typing import TypeAlias
 
     from .ports import (
         RetroAchievementsApi,
@@ -19,7 +17,6 @@ if TYPE_CHECKING:
     )
 
 RA_NO_GAME_ID = 0
-FileMetadataKey: TypeAlias = tuple[str, int, int]
 
 
 class RetroAchievementsClient:
@@ -38,7 +35,7 @@ class RetroAchievementsClient:
         self._identities: RomIdentityLookup = identities
         self._logger: logging.Logger = logger
         self._game_ids: dict[FileMetadataKey, int] = {}
-        self._game_ids_lock: LockType = Lock()
+        self._game_ids_lock: Lock = Lock()
 
     async def get_progress(self, rom_path: object) -> object:
         """Refresh and use the current session's RetroAchievements credentials."""
@@ -108,7 +105,7 @@ class RetroAchievementsClient:
         except OSError as error:
             self._logger.error("Cannot stat RetroAchievements ROM %s: %s", rom, error)
             return None
-        return (str(rom), file_stat.st_size, file_stat.st_mtime_ns)
+        return identity_cache_key(rom, file_stat)
 
     def _cache_game_id(self, key: FileMetadataKey, game_id: int) -> None:
         """Safely cache a game-id result for immutable file metadata."""

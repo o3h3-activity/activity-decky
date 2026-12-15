@@ -1,7 +1,5 @@
 """Pure catalog-recognition validation and cache-freshness rules."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Literal, TypedDict, cast
 
@@ -130,7 +128,7 @@ class InvalidRecognitionResponse:
     kind: Literal["invalidResponse"] = field(default="invalidResponse", init=False)
 
 
-RecognitionEndpointResult = (
+type RecognitionEndpointResult = (
     CatalogAnswer
     | UnreachableRecognitionError
     | UnauthorizedRecognitionError

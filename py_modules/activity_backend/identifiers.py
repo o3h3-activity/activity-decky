@@ -1,7 +1,5 @@
 """Small identity validation primitives shared by backend capabilities."""
 
-from __future__ import annotations
-
 import json
 import re
 from pathlib import Path

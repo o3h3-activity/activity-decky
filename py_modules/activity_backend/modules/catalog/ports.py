@@ -1,7 +1,5 @@
 """Inbound dependency contracts for catalog recognition."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Protocol
 
 from activity_backend.modules.authorization.api import Session

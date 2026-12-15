@@ -1,10 +1,12 @@
 """RetroAchievements HTTP adapter."""
 
-from typing import cast
+from typing import TYPE_CHECKING, cast
 from urllib.parse import urlencode
 
 from activity_backend.infrastructure.http_client import request_json
-from activity_backend.modules.authorization.api import RetroAchievementsCredentials
+
+if TYPE_CHECKING:
+    from activity_backend.modules.authorization.api import RetroAchievementsCredentials
 
 RA_CONNECT_URL = "https://retroachievements.org/dorequest.php"
 RA_PROGRESS_URL = "https://retroachievements.org/API/API_GetGameInfoAndUserProgress.php"

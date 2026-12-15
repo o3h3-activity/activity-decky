@@ -1,7 +1,5 @@
 """Identity discovery workflows."""
 
-from __future__ import annotations
-
 import asyncio
 from concurrent.futures import Future
 from threading import Lock
@@ -9,7 +7,6 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 if TYPE_CHECKING:
     import logging
-    from _thread import LockType
     from collections.abc import Sequence
     from pathlib import Path
 
@@ -51,7 +48,7 @@ class GameIdentityBatch:
         self._logger: logging.Logger = logger
         self._identities: dict[FileMetadataKey, GameIdentity] = {}
         self._hashing: dict[FileMetadataKey, Future[IdentityLookup]] = {}
-        self._identity_lock: LockType = Lock()
+        self._identity_lock: Lock = Lock()
 
     def supported_rom_path(self, value: object) -> Path | None:
         """Return a supported absolute ROM path using this plugin's user home."""
@@ -75,7 +72,7 @@ class GameIdentityBatch:
 
         try:
             game_anatomy = self._native.load()
-        except (ImportError, OSError, ValueError):
+        except ImportError, OSError, ValueError:
             self._logger.exception("game-anatomy failed to load")
             return IdentityLookup(None)
         return self._identify_uncached(game_anatomy, key, path)
@@ -85,7 +82,7 @@ class GameIdentityBatch:
         try:
             game_anatomy = await asyncio.to_thread(self._native.load)
             connected = callable(game_anatomy.game_info)
-        except (AttributeError, ImportError, OSError):
+        except AttributeError, ImportError, OSError:
             self._logger.exception("game-anatomy startup check failed")
             return False
 
@@ -148,7 +145,7 @@ class GameIdentityBatch:
         """Load game-anatomy once and identify every uncached ROM."""
         try:
             game_anatomy = self._native.load()
-        except (ImportError, OSError, ValueError):
+        except ImportError, OSError, ValueError:
             self._logger.exception("game-anatomy failed to load")
             return
 

@@ -2,10 +2,12 @@
 
 import importlib
 import sys
-from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
-from ..service import GameAnatomy
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from ..service import GameAnatomy
 
 
 class GameAnatomyNativeOperations:

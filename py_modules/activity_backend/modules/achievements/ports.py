@@ -1,13 +1,15 @@
 """Ports owned by RetroAchievements workflows."""
 
-from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
-from activity_backend.modules.authorization.api import (
-    DeviceAuthorizationState,
-    RetroAchievementsCredentials,
-)
-from activity_backend.modules.identity.api import IdentityLookup
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from activity_backend.modules.authorization.api import (
+        DeviceAuthorizationState,
+        RetroAchievementsCredentials,
+    )
+    from activity_backend.modules.identity.api import FileMetadataKey, IdentityLookup
 
 
 class RetroAchievementsSession(Protocol):
@@ -44,7 +46,7 @@ class RomIdentityLookup(Protocol):
         ...
 
     def identify_path_outcome(
-        self, path: Path, *, metadata_key: tuple[str, int, int] | None = None
+        self, path: Path, *, metadata_key: FileMetadataKey | None = None
     ) -> IdentityLookup:
         """Identify a ROM using file metadata already read by the caller."""
         ...
