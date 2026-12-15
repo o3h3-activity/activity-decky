@@ -2,7 +2,6 @@
 
 import json
 import ssl
-from email.message import Message
 from typing import TYPE_CHECKING, cast
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
@@ -12,6 +11,7 @@ import decky
 from activity_backend.shared import HttpJsonResponse
 
 if TYPE_CHECKING:
+    from email.message import Message
     from http.client import HTTPResponse
 
 REQUEST_TIMEOUT_SECONDS = 10

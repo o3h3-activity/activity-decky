@@ -8,9 +8,12 @@ import tempfile
 import time
 import types
 import unittest
-from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
 
 ROOT = Path(__file__).resolve().parents[1]
 decky = types.ModuleType("decky")

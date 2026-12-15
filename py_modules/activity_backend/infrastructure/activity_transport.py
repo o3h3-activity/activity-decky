@@ -1,12 +1,16 @@
 """Activity API URL construction and cancellation-safe HTTP transport."""
 
 import asyncio
-from collections.abc import Sequence
 from contextlib import suppress
+from typing import TYPE_CHECKING
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
 from activity_backend.infrastructure.http_client import request_json_status
-from activity_backend.shared import HttpJsonResponse
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from activity_backend.shared import HttpJsonResponse
 
 EVENT_API_BASE_URL = "https://activity.o3h3.com/api"
 

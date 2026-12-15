@@ -1,8 +1,7 @@
 """Composition root: the only place coupling capabilities to concrete adapters."""
 
 from dataclasses import dataclass
-from logging import Logger
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 from activity_backend.infrastructure.activity_transport import ActivityApiClient
 from activity_backend.infrastructure.settings import SETTINGS_FILE_NAME, SettingsStore
@@ -36,6 +35,10 @@ from activity_backend.modules.identity.adapters.native import (
     GameAnatomyNativeOperations,
 )
 from activity_backend.modules.identity.api import GameIdentityBatch
+
+if TYPE_CHECKING:
+    from logging import Logger
+    from pathlib import Path
 
 
 @dataclass(frozen=True, slots=True)

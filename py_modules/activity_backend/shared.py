@@ -1,9 +1,9 @@
 """Small I/O contracts shared by capability modules; no feature policy."""
 
-from collections.abc import Mapping, Sequence
-from typing import NamedTuple, Protocol, TypeVar
+from typing import TYPE_CHECKING, NamedTuple, Protocol
 
-T = TypeVar("T")
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
 
 
 class HttpJsonResponse(NamedTuple):
@@ -17,7 +17,7 @@ class HttpJsonResponse(NamedTuple):
 class Settings(Protocol):
     """Typed access to persistent values; modules own their keys."""
 
-    def get(self, key: str, kind: type[T]) -> T | None:
+    def get[T](self, key: str, kind: type[T]) -> T | None:
         """Return the stored value when it matches the requested type."""
         ...
 

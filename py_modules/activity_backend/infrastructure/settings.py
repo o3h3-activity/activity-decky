@@ -2,14 +2,15 @@
 
 import json
 import os
-from collections.abc import Mapping
-from pathlib import Path
-from typing import TypeVar, cast
+from typing import TYPE_CHECKING, cast
 
 import decky
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from pathlib import Path
+
 SETTINGS_FILE_NAME = "activity.json"
-T = TypeVar("T")
 
 
 class SettingsStore:
@@ -28,7 +29,7 @@ class SettingsStore:
             decky.logger.debug("Loaded activity settings from %s", self.path)
             # JSON object keys are strings; values remain untrusted until get().
             return cast("dict[str, object]", settings)
-        except (OSError, ValueError):
+        except OSError, ValueError:
             decky.logger.debug("No readable activity settings found at %s", self.path)
             return {}
 
@@ -45,7 +46,7 @@ class SettingsStore:
         os.replace(tmp_path, self.path)
         decky.logger.debug("Saved activity settings to %s", self.path)
 
-    def get(self, key: str, kind: type[T]) -> T | None:
+    def get[T](self, key: str, kind: type[T]) -> T | None:
         """Return the stored value when it is an instance of `kind`, else None."""
         value = self._read().get(key)
         return value if isinstance(value, kind) else None

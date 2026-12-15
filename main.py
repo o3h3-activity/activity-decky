@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import decky
 from activity_backend.bootstrap import Backend, build_backend
@@ -12,11 +13,13 @@ from activity_backend.modules.activity.api import (
     PendingPlaytime,
     is_playtime_sharing_enabled,
 )
-from activity_backend.modules.authorization.api import (
-    ActivityUser,
-    DeviceAuthorizationState,
-)
-from activity_backend.modules.catalog.api import GameRecognition
+
+if TYPE_CHECKING:
+    from activity_backend.modules.authorization.api import (
+        ActivityUser,
+        DeviceAuthorizationState,
+    )
+    from activity_backend.modules.catalog.api import GameRecognition
 
 DEBUG_ENABLED_SETTING = "isDebugEnabled"
 
