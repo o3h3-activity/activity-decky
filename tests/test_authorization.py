@@ -259,7 +259,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             "status": "approved",
             "accessToken": "pat_" + "0" * 64,
             "tokenType": "Bearer",
-            "expiresAt": "2998-10-27T00:00:00+00:00",
+            "expiresAt": "2998-10-27T00:00:00Z",
             "retroAchievementsCredentialSync": False,
         }
         with patch.object(
@@ -491,6 +491,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
         for token_type, expires_at in (
             (None, "2999-10-27T00:00:00+00:00"),
             ("Bearer", "2999-10-27"),
+            ("Bearer", "2999-10-27T00:00:00"),
         ):
             with self.subTest(token_type=token_type, expires_at=expires_at):
                 approved = {
