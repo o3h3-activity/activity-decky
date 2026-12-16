@@ -34,6 +34,7 @@ def _default_ssl_context() -> ssl.SSLContext:
             SYSTEM_CA_BUNDLE,
             error,
         )
+
         return ssl.create_default_context()
 
 
@@ -43,11 +44,15 @@ DEFAULT_SSL_CONTEXT = _default_ssl_context()
 def _retry_after_seconds(headers: Message | None) -> int:
     """Return a bounded non-negative Retry-After delay, or the defensive default."""
     value = headers.get("Retry-After") if headers is not None else None
+
     if not isinstance(value, str):
         return 0
+
     value = value.strip()
+
     if not value.isascii() or not value.isdecimal():
         return 0
+
     try:
         return min(int(value), MAX_RETRY_AFTER_SECONDS)
     except ValueError:
@@ -58,6 +63,7 @@ def _decode_json(raw: bytes) -> object:
     """Decode a JSON response body, returning None for empty or invalid data."""
     if not raw:
         return None
+
     try:
         return cast("object", json.loads(raw.decode("utf-8")))
     except ValueError:
@@ -67,6 +73,7 @@ def _decode_json(raw: bytes) -> object:
 def _request_id(headers: Message | None) -> str:
     """Return the server's request id for correlating its logs, or a placeholder."""
     value = headers.get("x-request-id") if headers is not None else None
+
     return value if isinstance(value, str) else "-"
 
 
@@ -74,11 +81,15 @@ def _body_excerpt(raw: bytes, path: str) -> str:
     """Bound diagnostics without exposing credential-bearing response bodies."""
     if path.endswith(("/auth/device/token", "/retroachievements/credentials")):
         return "<redacted credentials>"
+
     text = raw.decode("utf-8", errors="replace").strip()
+
     if not text:
         return "<empty body>"
+
     if len(text) > MAX_LOGGED_BODY_CHARACTERS:
         return f"{text[:MAX_LOGGED_BODY_CHARACTERS]}… ({len(text)} chars)"
+
     return text
 
 
@@ -94,18 +105,21 @@ def request_json_status(
     parts = urlsplit(url)
     headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
     data: bytes | None = None
+
     if form is not None:
         data = urlencode(form).encode("utf-8")
         headers["Content-Type"] = "application/x-www-form-urlencoded"
     elif body is not None:
         data = json.dumps(body).encode("utf-8")
         headers["Content-Type"] = "application/json"
+
     if bearer_token is not None:
         headers["Authorization"] = f"Bearer {bearer_token}"
 
     try:
         # Only configured HTTPS origins reach this transport; S310 is a scheme audit.
         request = Request(url, data=data, headers=headers, method=method)  # noqa: S310
+
         with cast(
             "HTTPResponse",
             urlopen(  # noqa: S310 -- configured HTTPS origins, verified TLS context
@@ -114,6 +128,7 @@ def request_json_status(
         ) as response:
             raw = response.read()
             payload = _decode_json(raw)
+
             if raw and payload is None:
                 decky.logger.error(
                     "Invalid JSON from %s %s%s (HTTP %s): %s",
@@ -123,6 +138,7 @@ def request_json_status(
                     response.status,
                     _body_excerpt(raw, parts.path),
                 )
+
             return HttpJsonResponse(
                 response.status, payload, _retry_after_seconds(response.headers)
             )
@@ -131,6 +147,7 @@ def request_json_status(
             raw = error.read()
         except OSError:
             raw = b""
+
         # Query strings are omitted: RetroAchievements carries its API key there.
         decky.logger.warning(
             "%s %s%s -> HTTP %s %s (request id %s): %s",
@@ -142,6 +159,7 @@ def request_json_status(
             _request_id(error.headers),
             _body_excerpt(raw, parts.path),
         )
+
         return HttpJsonResponse(
             error.code, _decode_json(raw), _retry_after_seconds(error.headers)
         )
@@ -149,6 +167,7 @@ def request_json_status(
         decky.logger.error(
             "%s %s%s failed: %r", method, parts.netloc, parts.path, error
         )
+
         return None
 
 
@@ -161,6 +180,7 @@ def request_json(
     bearer_token: str | None = None,
 ) -> object:
     """Perform a blocking HTTP request and decode its JSON response; None on failure."""
+
     result = request_json_status(
         url,
         method=method,
@@ -168,6 +188,8 @@ def request_json(
         form=form,
         bearer_token=bearer_token,
     )
+
     if result is None or result.status >= 400:
         return None
+
     return result.body

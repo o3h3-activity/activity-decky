@@ -25,8 +25,11 @@ class PlaytimeTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         """Create a signed-in plugin with playtime synchronization enabled."""
         super().setUp()
+
         self.plugin = activity_main.Plugin()
+
         self._set_token(self.plugin, "account-a-token")
+
         self.plugin.backend.settings.update(
             {activity_main.PLAY_TIME_SYNC_ENABLED_SETTING: True}
         )
@@ -69,6 +72,7 @@ class PlaytimeTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             self.release_id,
             self.revision_id,
         )
+
         return await (plugin or self.plugin).record_playtime(
             game_id, release_id, revision_id, started_at, ended_at, STEAM_ID, app_id
         )
@@ -82,7 +86,9 @@ class PlaytimeTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                     200,
                     {"nickname": STEAM_ID, "avatarUrl": None, "steamId": STEAM_ID},
                 )
+
             status = 204 if statuses is None else statuses.pop(0)
+
             return None if status is None else self._response(status)
 
         return patch.object(
@@ -100,12 +106,15 @@ class PlaytimeTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
     async def test_sessions_post_to_the_additive_endpoint(self) -> None:
         """Post separate recorded intervals to the additive endpoint."""
         start = self._millis(2026, 3, 4, 12, 0, 0)
+
         with self._activity() as request:
             first = await self._record(start, start + 1_300)
             second = await self._record(start + 10_000, start + 12_700)
 
         self.assertEqual(first, {"ok": True, "data": None})
+
         self.assertEqual(second, {"ok": True, "data": None})
+
         self.assertEqual(
             self._posts(request),
             [
@@ -136,10 +145,12 @@ class PlaytimeTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         """Split an interval spanning UTC midnight into daily sessions."""
         started_at = self._millis(2026, 3, 4, 23, 59, 58) + 500
         ended_at = self._millis(2026, 3, 5, 0, 0, 2) + 500
+
         with self._activity() as request:
             result = await self._record(started_at, ended_at)
 
         self.assertEqual(result, {"ok": True, "data": None})
+
         self.assertEqual(
             [
                 (session["date"], session["seconds"])
@@ -151,10 +162,12 @@ class PlaytimeTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
     async def test_upload_splits_batches_at_one_thousand_sessions(self) -> None:
         """Send no more than one thousand sessions in each batch."""
         start = self._millis(2020, 1, 1, 0, 0, 0)
+
         with self._activity() as request:
             result = await self._record(start, start + 1_001 * 24 * 60 * 60 * 1000)
 
         self.assertEqual(result, {"ok": True, "data": None})
+
         self.assertEqual([len(batch) for batch in self._posts(request)], [1000, 1])
 
     async def test_partial_batch_success_is_never_sent_again_after_rejection(
@@ -163,12 +176,15 @@ class PlaytimeTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         """Retain only a rejected batch suffix for a later retry."""
         start = self._millis(2020, 1, 1, 0, 0, 0)
         day = 24 * 60 * 60 * 1000
+
         with self._activity([204, 422, 204]) as request:
             rejected = await self._record(start, start + 1_001 * day)
             retried = await self._record(start, start + 1_001 * day)
 
         self.assertEqual(rejected, {"ok": False, "error": "httpError", "status": 422})
+
         self.assertEqual(retried, {"ok": True, "data": None})
+
         self.assertEqual([len(batch) for batch in self._posts(request)], [1000, 1, 1])
 
     async def test_same_release_interval_from_distinct_apps_does_not_deduplicate(
@@ -176,23 +192,29 @@ class PlaytimeTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
     ) -> None:
         """Preserve equal intervals recorded by distinct applications."""
         start = self._millis(2026, 3, 4, 12, 0, 0)
+
         with self._activity() as request:
             first = await self._record(start, start + 1_000, app_id=APP_ID)
             second = await self._record(start, start + 1_000, app_id=APP_ID + 1)
 
         self.assertEqual(first, {"ok": True, "data": None})
+
         self.assertEqual(second, {"ok": True, "data": None})
+
         self.assertEqual([len(batch) for batch in self._posts(request)], [1, 1])
 
     async def test_atomic_rejection_remains_retryable_without_restoration(self) -> None:
         """Keep an atomically rejected interval eligible for retry."""
         start = self._millis(2026, 3, 4, 12, 0, 0)
+
         with self._activity([422, 204]) as request:
             rejected = await self._record(start, start + 1_000)
             retried = await self._record(start, start + 1_000)
 
         self.assertEqual(rejected, {"ok": False, "error": "httpError", "status": 422})
+
         self.assertEqual(retried, {"ok": True, "data": None})
+
         self.assertEqual([len(batch) for batch in self._posts(request)], [1, 1])
 
     async def test_indeterminate_delivery_is_held_across_backend_recreation(
@@ -200,6 +222,7 @@ class PlaytimeTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
     ) -> None:
         """Keep an indeterminate interval held across backend recreation."""
         start = self._millis(2026, 3, 4, 12, 0, 0)
+
         with self._activity([None]) as request:
             unknown = await self._record(start, start + 1_000)
             recreated = activity_main.Plugin()
@@ -209,10 +232,13 @@ class PlaytimeTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             unknown, {"ok": False, "error": "deliveryUnknown", "status": 0}
         )
+
         self.assertEqual(held, [])
+
         self.assertEqual(
             retried, {"ok": False, "error": "deliveryUnknown", "status": 0}
         )
+
         self.assertEqual(len(self._posts(request)), 1)
 
     async def test_timeout_and_proxy_abort_are_held_as_indeterminate_delivery(
@@ -220,8 +246,10 @@ class PlaytimeTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
     ) -> None:
         """408 and nonstandard proxy 499 do not prove an atomic POST was rejected."""
         start = self._millis(2026, 3, 4, 12, 0, 0)
+
         for index, status in enumerate((408, 499)):
             interval_start = start + index * 2_000
+
             with self.subTest(status=status), self._activity([status]) as request:
                 unknown = await self._record(interval_start, interval_start + 1_000)
                 retried = await self._record(interval_start, interval_start + 1_000)
@@ -230,36 +258,45 @@ class PlaytimeTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                 unknown,
                 {"ok": False, "error": "deliveryUnknown", "status": status},
             )
+
             self.assertEqual(
                 retried,
                 {"ok": False, "error": "deliveryUnknown", "status": 0},
             )
+
             self.assertEqual(len(self._posts(request)), 1)
 
     async def test_successful_rpc_retry_does_not_post_the_interval_twice(self) -> None:
         """Avoid reposting an interval after a successful RPC retry."""
         start = self._millis(2026, 3, 4, 12, 0, 0)
+
         with self._activity() as request:
             first = await self._record(start, start + 1_000)
             duplicate = await self._record(start, start + 1_000)
 
         self.assertEqual(first, {"ok": True, "data": None})
+
         self.assertEqual(duplicate, {"ok": True, "data": None})
+
         self.assertEqual(len(self._posts(request)), 1)
 
     async def test_first_bound_identity_survives_a_definite_retry(self) -> None:
         """Use the first bound identity when retrying a rejected interval."""
         start = self._millis(2026, 3, 4, 12, 0, 0)
+
         alternate = (
             "d0b1c2d3-1234-4abc-8def-0123456789ab",
             "e0b1c2d3-1234-4abc-8def-0123456789ab",
             "f0b1c2d3-1234-4abc-8def-0123456789ab",
         )
+
         with self._activity([422, 204]) as request:
             await self._record(start, start + 1_000)
+
             result = await self._record(start, start + 1_000, ids=alternate)
 
         self.assertEqual(result, {"ok": True, "data": None})
+
         self.assertEqual(self._posts(request)[1][0]["gameId"], self.game_id)
 
     async def test_invalid_timestamps_fail_before_network_or_queue_mutation(
@@ -282,15 +319,20 @@ class PlaytimeTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 result, {"ok": False, "error": "invalidRequest", "status": 0}
             )
+
             request.assert_not_called()
+
             self.assertEqual(await self.plugin.get_pending_playtime(STEAM_ID), [])
 
     async def test_signed_out_does_not_send_playtime(self) -> None:
         """Reject playtime uploads while the Activity session is signed out."""
         await self.plugin.sign_out_activity()
+
         start = self._millis(2026, 3, 4, 12, 0, 0)
+
         with patch.object(activity_api, "request_json_status") as request:
             result = await self._record(start, start + 1_000)
 
         self.assertEqual(result, {"ok": False, "error": "notSignedIn", "status": 0})
+
         request.assert_not_called()

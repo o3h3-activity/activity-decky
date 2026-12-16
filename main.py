@@ -34,6 +34,7 @@ class Plugin:
 
     def __init__(self) -> None:
         """Compose the backend from Decky's runtime configuration."""
+
         self.backend: Backend = build_backend(
             Path(decky.DECKY_PLUGIN_SETTINGS_DIR),
             Path(decky.DECKY_USER_HOME),
@@ -48,8 +49,11 @@ class Plugin:
     async def set_debug_enabled(self, enabled: bool) -> None:
         """Persist the frontend debug logging preference."""
         enabled = bool(enabled)
+
         self.backend.settings.update({DEBUG_ENABLED_SETTING: enabled})
+
         _apply_debug_logging(enabled)
+
         decky.logger.info("Set %s=%s", DEBUG_ENABLED_SETTING, enabled)
 
     async def get_play_time_sync_enabled(self) -> bool:
@@ -59,7 +63,9 @@ class Plugin:
     async def set_play_time_sync_enabled(self, enabled: bool) -> None:
         """Persist the user's PlayTime sharing choice."""
         enabled = bool(enabled)
+
         self.backend.settings.update({PLAY_TIME_SYNC_ENABLED_SETTING: enabled})
+
         decky.logger.info("Set %s=%s", PLAY_TIME_SYNC_ENABLED_SETTING, enabled)
 
     async def get_retro_achievements(self, rom_path: str) -> object:
@@ -184,6 +190,7 @@ class Plugin:
     async def _main(self) -> None:
         """Log backend startup."""
         _apply_debug_logging(self.backend.settings.get(DEBUG_ENABLED_SETTING, bool))
+
         decky.logger.info(
             "Activity plugin loaded; settings=%s", self.backend.settings.path
         )
@@ -191,4 +198,5 @@ class Plugin:
     async def _unload(self) -> None:
         """Record backend shutdown after draining authorization requests."""
         await self.backend.authorization.shutdown()
+
         decky.logger.info("Activity plugin unloaded")

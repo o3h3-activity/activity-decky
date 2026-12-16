@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from typing import Final
 
 _SCHEMA_TABLES: Final = frozenset({"intervals", "carries", "batches", "batch_sessions"})
+
 _SCHEMA_STATEMENTS: Final = (
     """
     CREATE TABLE intervals (
@@ -100,6 +101,7 @@ class PlaytimeDatabase:
             with self.connection() as connection:
                 with _immediate_transaction(connection):
                     yield connection
+
                 self._secure_sidecars()
         except (OSError, sqlite3.Error) as error:
             raise PlaytimeStorageError("Could not persist PlayTime outbox") from error
@@ -116,12 +118,16 @@ class PlaytimeDatabase:
 
         connection: sqlite3.Connection | None = None
         initialized = False
+
         try:
             connection = _connect_existing(self._path)
+
             self._configure(connection)
             self._secure_sidecars()
             self._validate_schema(connection)
+
             initialized = True
+
             return connection
         finally:
             if not initialized and connection is not None:
@@ -133,6 +139,7 @@ class PlaytimeDatabase:
             _ = self._path.stat()
         except FileNotFoundError:
             return False
+
         return True
 
     def _ensure_outbox_exists(self) -> None:
@@ -141,19 +148,23 @@ class PlaytimeDatabase:
             size = self._path.stat().st_size
         except OSError as error:
             raise PlaytimeStorageError("PlayTime outbox disappeared") from error
+
         if size == 0:
             raise PlaytimeStorageError("PlayTime outbox is unexpectedly empty")
 
     def _publish_schema(self) -> None:
         """Build a complete private database, then atomically publish it once."""
         self._path.parent.mkdir(parents=True, exist_ok=True)
+
         descriptor, temporary_name = tempfile.mkstemp(
             prefix=f".{self._path.name}.",
             suffix=".tmp",
             dir=self._path.parent,
         )
+
         temporary_path = Path(temporary_name)
         connection: sqlite3.Connection | None = None
+
         try:
             try:
                 os.fchmod(descriptor, 0o600)
@@ -161,30 +172,40 @@ class PlaytimeDatabase:
                 os.close(descriptor)
 
             connection = _connect_existing(temporary_path)
+
             try:
                 self._configure(connection)
+
                 self._create_schema(connection)
+
                 # Commit the schema to the main file before enabling WAL.
                 # The published database must not depend on temporary sidecars.
                 connection.execute("PRAGMA journal_mode = WAL").close()
             finally:
                 connection.close()
+
                 connection = None
 
             os.chmod(temporary_path, 0o600)
+
             self._sync_file(temporary_path)
+
             try:
                 os.link(temporary_path, self._path)
             except FileExistsError:
                 self._creation_allowed = False
+
                 return
 
             self._creation_allowed = False
+
             temporary_path.unlink()
+
             self._sync_directory()
         finally:
             if connection is not None:
                 connection.close()
+
             temporary_path.unlink(missing_ok=True)
 
     @staticmethod
@@ -197,6 +218,7 @@ class PlaytimeDatabase:
     def _sync_file(path: Path) -> None:
         """Flush a completed temporary database before it receives a final name."""
         descriptor = os.open(path, os.O_RDONLY)
+
         try:
             os.fsync(descriptor)
         finally:
@@ -205,6 +227,7 @@ class PlaytimeDatabase:
     def _sync_directory(self) -> None:
         """Persist the final-name link after publishing a complete database."""
         descriptor = os.open(self._path.parent, os.O_RDONLY | os.O_DIRECTORY)
+
         try:
             os.fsync(descriptor)
         finally:
@@ -228,14 +251,17 @@ class PlaytimeDatabase:
                 """
             ).fetchall(),
         )
+
         if frozenset(row[0] for row in rows) != _SCHEMA_TABLES:
             raise PlaytimeStorageError("PlayTime outbox schema is missing")
 
     def _secure_sidecars(self) -> None:
         """Keep SQLite's database and journal files private."""
         os.chmod(self._path, 0o600)
+
         for suffix in ("-journal", "-wal", "-shm"):
             sidecar = self._path.with_name(self._path.name + suffix)
+
             # A concurrent SQLite connection can remove an optional sidecar.
             with suppress(FileNotFoundError):
                 os.chmod(sidecar, 0o600)
@@ -245,6 +271,7 @@ class PlaytimeDatabase:
 def _immediate_transaction(connection: sqlite3.Connection) -> Generator[None]:
     """Acquire the write lock up front; finish the transaction explicitly in SQL."""
     _ = connection.execute("BEGIN IMMEDIATE")
+
     try:
         yield
         _ = connection.execute("COMMIT")
@@ -252,6 +279,7 @@ def _immediate_transaction(connection: sqlite3.Connection) -> Generator[None]:
         # Some SQLite errors roll back the transaction themselves.
         if connection.in_transaction:
             _ = connection.execute("ROLLBACK")
+
         raise
 
 

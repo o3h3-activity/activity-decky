@@ -42,6 +42,7 @@ class SQLitePlaytimeOutbox:
                 """,
                 (steam_id, app_id, started_at, ended_at),
             )
+
             return cursor.rowcount == 1
 
     def pending(self, steam_id: str) -> list[PendingPlaytime]:
@@ -65,17 +66,20 @@ class SQLitePlaytimeOutbox:
             raise PlaytimeStorageError("Could not read PlayTime outbox") from error
 
         entries: list[PendingPlaytime] = []
+
         for app_id, started_at, ended_at, game_id, release_id, revision_id in rows:
             entry: PendingPlaytime = {
                 "appId": app_id,
                 "startedAt": started_at,
                 "endedAt": ended_at,
             }
+
             if game_id is not None:
                 if release_id is None or revision_id is None:
                     raise PlaytimeStorageError(
                         "PlayTime outbox contains an incomplete identity"
                     )
+
                 entry.update(
                     {
                         "gameId": game_id,
@@ -83,7 +87,9 @@ class SQLitePlaytimeOutbox:
                         "releaseRevisionId": revision_id,
                     }
                 )
+
             entries.append(entry)
+
         return entries
 
     def bind(
@@ -103,6 +109,7 @@ class SQLitePlaytimeOutbox:
                     (steam_id, app_id, request["started_at"], request["ended_at"]),
                 ).fetchone(),
             )
+
             if row is None:
                 cursor = connection.execute(
                     """
@@ -112,6 +119,7 @@ class SQLitePlaytimeOutbox:
                     """,
                     (steam_id, app_id, request["started_at"], request["ended_at"]),
                 )
+
                 interval_id = _identifier(cast("object", cursor.lastrowid), "interval")
                 state: DeliveryState = "pending"
                 identity: tuple[str | None, str | None, str | None] = (None, None, None)
@@ -145,13 +153,17 @@ class SQLitePlaytimeOutbox:
                     interval_id,
                 ),
             )
+
             has_sessions = self._allocate_batches(
                 connection, interval_id, steam_id, request
             )
+
             state = "pending" if has_sessions else "completed"
+
             _ = connection.execute(
                 "UPDATE intervals SET state = ? WHERE id = ?", (state, interval_id)
             )
+
             return BoundPlaytime(app_id, request, state)
 
     def claim(
@@ -170,9 +182,12 @@ class SQLitePlaytimeOutbox:
                     (steam_id, app_id, request["started_at"], request["ended_at"]),
                 ).fetchone(),
             )
+
             if row is None:
                 return "completed"
+
             interval_id, state = row
+
             if state != "pending":
                 return state
 
@@ -186,20 +201,25 @@ class SQLitePlaytimeOutbox:
                     (interval_id,),
                 ).fetchone(),
             )
+
             if batch is None:
                 _ = connection.execute(
                     "UPDATE intervals SET state = 'completed' WHERE id = ?",
                     (interval_id,),
                 )
+
                 return "completed"
 
             batch_id = batch[0]
+
             _ = connection.execute(
                 "UPDATE batches SET state = 'in_flight' WHERE id = ?", (batch_id,)
             )
+
             _ = connection.execute(
                 "UPDATE intervals SET state = 'in_flight' WHERE id = ?", (interval_id,)
             )
+
             rows = cast(
                 "list[_BatchSessionRow]",
                 connection.execute(
@@ -210,6 +230,7 @@ class SQLitePlaytimeOutbox:
                     (batch_id,),
                 ).fetchall(),
             )
+
             return PlaytimeBatch(
                 batch_id,
                 [
@@ -233,10 +254,13 @@ class SQLitePlaytimeOutbox:
                     "SELECT interval_id FROM batches WHERE id = ?", (batch_id,)
                 ).fetchone(),
             )
+
             if row is None:
                 return True
+
             interval_id = row[0]
             _ = connection.execute("DELETE FROM batches WHERE id = ?", (batch_id,))
+
             remaining = cast(
                 "tuple[int] | None",
                 connection.execute(
@@ -244,11 +268,14 @@ class SQLitePlaytimeOutbox:
                     (interval_id,),
                 ).fetchone(),
             )
+
             completed = remaining is None
+
             _ = connection.execute(
                 "UPDATE intervals SET state = ? WHERE id = ?",
                 ("completed" if completed else "pending", interval_id),
             )
+
             return completed
 
     def release(self, batch_id: int) -> None:
@@ -260,11 +287,14 @@ class SQLitePlaytimeOutbox:
                     "SELECT interval_id FROM batches WHERE id = ?", (batch_id,)
                 ).fetchone(),
             )
+
             if row is None:
                 return
+
             _ = connection.execute(
                 "UPDATE batches SET state = 'pending' WHERE id = ?", (batch_id,)
             )
+
             _ = connection.execute(
                 "UPDATE intervals SET state = 'pending' WHERE id = ?", (row[0],)
             )
@@ -278,11 +308,14 @@ class SQLitePlaytimeOutbox:
                     "SELECT interval_id FROM batches WHERE id = ?", (batch_id,)
                 ).fetchone(),
             )
+
             if row is None:
                 return
+
             _ = connection.execute(
                 "UPDATE batches SET state = 'held' WHERE id = ?", (batch_id,)
             )
+
             _ = connection.execute(
                 "UPDATE intervals SET state = 'held' WHERE id = ?", (row[0],)
             )
@@ -298,6 +331,7 @@ class SQLitePlaytimeOutbox:
         batch_id: int | None = None
         ordinal = 0
         wrote_session = False
+
         for day, milliseconds in iter_utc_days(
             request["started_at"], request["ended_at"]
         ):
@@ -318,9 +352,11 @@ class SQLitePlaytimeOutbox:
                     ),
                 ).fetchone(),
             )
+
             seconds, carry = divmod(
                 (row[0] if row is not None else 0) + milliseconds, 1000
             )
+
             _ = connection.execute(
                 """
                 INSERT INTO carries
@@ -345,15 +381,19 @@ class SQLitePlaytimeOutbox:
                     carry,
                 ),
             )
+
             if seconds == 0:
                 continue
+
             if batch_id is None or ordinal == 1000:
                 cursor = connection.execute(
                     "INSERT INTO batches (interval_id, state) VALUES (?, 'pending')",
                     (interval_id,),
                 )
+
                 batch_id = _identifier(cast("object", cursor.lastrowid), "batch")
                 ordinal = 0
+
             _ = connection.execute(
                 (
                     "INSERT INTO batch_sessions "
@@ -361,8 +401,10 @@ class SQLitePlaytimeOutbox:
                 ),
                 (batch_id, ordinal, day, seconds),
             )
+
             ordinal += 1
             wrote_session = True
+
         return wrote_session
 
 
@@ -370,6 +412,7 @@ def _identifier(value: object, kind: str) -> int:
     """Narrow a SQLite generated identifier to the expected persisted shape."""
     if isinstance(value, int):
         return value
+
     raise PlaytimeStorageError(f"PlayTime outbox did not create a {kind} identifier")
 
 
@@ -383,6 +426,7 @@ def _request(
     """Reconstruct a validated persisted identity."""
     if release_id is None or release_revision_id is None:
         raise PlaytimeStorageError("PlayTime outbox contains an incomplete identity")
+
     return {
         "game_id": game_id,
         "release_id": release_id,

@@ -23,8 +23,10 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         """Build the real recognition workflow with deterministic time."""
         super().setUp()
+
         self.now = 1_000.0
         self.token = "saved-token"
+
         self.settings().update(
             {
                 token_store.ACCESS_TOKEN_SETTING: self.token,
@@ -33,7 +35,9 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                 ),
             }
         )
+
         self.session = make_authorization(self.settings())
+
         self.client = game_recognition.GameRecognitionClient(
             SettingsRecognitionCache(self.settings()),
             ActivityCatalogEndpoint(
@@ -43,6 +47,7 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             decky.logger,
             wall_clock=lambda: self.now,
         )
+
         self.identity = {
             "appId": 1,
             "platform": "ps1",
@@ -50,6 +55,7 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             "rcheevos_id": 12,
             "serial": "SLUS-00402",
         }
+
         self.catalog = {
             "gameId": "11111111-1234-4abc-8def-0123456789ab",
             "releaseId": "0f1e2d3c-1234-4abc-8def-0123456789ab",
@@ -62,11 +68,13 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
 
     async def test_positive_cache_refreshes_ids_at_exactly_four_hours(self) -> None:
         """Cache hits do not extend TTL, which also survives a client restart."""
+
         updated_catalog = {
             "gameId": "22222222-1234-4abc-8def-0123456789ab",
             "releaseId": "33333333-1234-4abc-8def-0123456789ab",
             "releaseRevisionId": "44444444-1234-4abc-8def-0123456789ab",
         }
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -78,6 +86,7 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             first = await self.client.recognize([self.identity])
             self.now += 14_399
             cached = await self.client.recognize([self.identity])
+
             restarted = game_recognition.GameRecognitionClient(
                 SettingsRecognitionCache(self.settings()),
                 ActivityCatalogEndpoint(
@@ -87,15 +96,20 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                 decky.logger,
                 wall_clock=lambda: self.now,
             )
+
             self.now += 1
             renewed = await restarted.recognize([self.identity])
             self.now += 14_399
             cached_renewal = await restarted.recognize([self.identity])
 
         self.assertEqual(first, [self.answer()])
+
         self.assertEqual(cached, first)
+
         self.assertEqual(renewed, [{"appId": 1, **updated_catalog}])
+
         self.assertEqual(cached_renewal, renewed)
+
         self.assertEqual(request.call_count, 2)
 
     async def test_saving_an_answer_drops_expired_cache_entries(self) -> None:
@@ -108,6 +122,7 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                 }
             }
         )
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -131,6 +146,7 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(platform=platform):
                 self.settings().update({"gameRecognitions": {}})
+
                 with patch.object(
                     activity_api,
                     "request_json_status",
@@ -147,6 +163,7 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                     )
 
                 self.assertEqual(result, [self.answer()])
+
                 request.assert_called_once_with(
                     "https://activity.o3h3.com/api/v1/game-recognition",
                     method="POST",
@@ -162,12 +179,14 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         alias = {**nes, "appId": 4}
         missing_hash = {**nes, "appId": 5, "file_md5": None}
         snes_catalog = {**self.catalog, "releaseRevisionId": "snes-revision"}
+
         miss = {
             "appId": 3,
             "gameId": None,
             "releaseId": None,
             "releaseRevisionId": None,
         }
+
         self.settings().update(
             {"gameRecognitions": {"a" * 32: {**self.catalog, "checkedAt": self.now}}}
         )
@@ -194,7 +213,9 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                 miss,
             ],
         )
+
         self.assertEqual(cached, recognized)
+
         self.assertEqual(
             [call.kwargs["body"] for call in request.call_args_list],
             [
@@ -209,10 +230,12 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         self.settings().update(
             {"gameRecognitions": {"a" * 32: {**self.catalog, "checkedAt": self.now}}}
         )
+
         with patch.object(activity_api, "request_json_status") as request:
             result = await self.client.recognize([{**self.identity, "serial": None}])
 
         self.assertEqual(result, [self.answer()])
+
         request.assert_not_called()
 
     async def test_positive_cache_without_valid_timestamp_is_re_resolved(self) -> None:
@@ -220,9 +243,12 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         for timestamp in (None, True, "1000", 10**400, float("nan"), float("inf")):
             with self.subTest(timestamp=timestamp):
                 stale = {**self.catalog, "gameId": "obsolete-game-id"}
+
                 if timestamp is not None:
                     stale["checkedAt"] = timestamp
+
                 self.settings().update({"gameRecognitions": {"a" * 32: stale}})
+
                 with patch.object(
                     activity_api,
                     "request_json_status",
@@ -246,6 +272,7 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                 }
             }
         )
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -268,6 +295,7 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                 }
             }
         )
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -304,8 +332,11 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                 }
             ],
         )
+
         self.assertEqual(cached, first)
+
         self.assertEqual(renewed, [self.answer()])
+
         self.assertEqual(request.call_count, 2)
 
     async def test_legacy_incomplete_cache_is_rechecked_after_ttl(self) -> None:
@@ -317,6 +348,7 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                 }
             }
         )
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -327,7 +359,9 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             renewed = await self.client.recognize([self.identity])
 
         self.assertEqual(cached, [{**self.answer(), "releaseId": None}])
+
         self.assertEqual(renewed, [self.answer()])
+
         request.assert_called_once()
 
     async def test_malformed_success_does_not_poison_the_cache(self) -> None:
@@ -343,6 +377,7 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(payload=payload):
                 self.settings().update({"gameRecognitions": {}})
+
                 with patch.object(
                     activity_api,
                     "request_json_status",
@@ -353,7 +388,9 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                 ):
                     first = await self.client.recognize([self.identity])
                     recovered = await self.client.recognize([self.identity])
+
                 self.assertEqual(first, [])
+
                 self.assertEqual(recovered, [self.answer()])
 
     async def test_request_and_server_failures_are_not_cached_as_unknown(self) -> None:
@@ -361,6 +398,7 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         for status in (403, 409, 413, 415, 422, 500):
             with self.subTest(status=status):
                 self.settings().update({"gameRecognitions": {}})
+
                 with patch.object(
                     activity_api,
                     "request_json_status",
@@ -371,7 +409,9 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                 ):
                     first = await self.client.recognize([self.identity])
                     recovered = await self.client.recognize([self.identity])
+
                 self.assertEqual(first, [])
+
                 self.assertEqual(recovered, [self.answer()])
 
     async def test_missing_serial_is_omitted_without_caching_an_unknown(self) -> None:
@@ -386,7 +426,9 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                     await self.client.recognize([{**self.identity, "serial": serial}]),
                     [],
                 )
+
             request.assert_not_called()
+
             result = await self.client.recognize([self.identity])
 
         self.assertEqual(result, [self.answer()])
@@ -397,6 +439,7 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         """Pause the batch for Retry-After, preserving positives during the pause."""
         second = {**self.identity, "appId": 2, "game_identity_md5": "b" * 32}
         third = {**self.identity, "appId": 3, "game_identity_md5": "c" * 32}
+
         for status, retry_after, pause in ((429, 30, 60), (503, 90, 90)):
             with self.subTest(status=status):
                 self.settings().update(
@@ -406,6 +449,7 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                         }
                     }
                 )
+
                 with patch.object(
                     activity_api,
                     "request_json_status",
@@ -416,15 +460,22 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                 ) as request:
                     first = await self.client.recognize([self.identity, second, third])
                     self.now += pause - 1
+
                     blocked = await self.client.recognize(
                         [self.identity, second, third]
                     )
+
                     self.now += 1
                     renewed = await self.client.recognize([self.identity])
+
                 cached_second = [{**self.answer(), "appId": 2}]
+
                 self.assertEqual(first, cached_second)
+
                 self.assertEqual(blocked, cached_second)
+
                 self.assertEqual(renewed, [self.answer()])
+
                 self.assertEqual(request.call_count, 2)
 
     async def test_recognition_401_ends_session_and_stops_the_batch(self) -> None:
@@ -442,12 +493,15 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(result, [])
+
         request.assert_called_once()
+
         self.assertIsNone(self.session.access_token())
 
     async def test_unreachable_catalog_stops_the_batch_without_caching(self) -> None:
         """An outage costs one request timeout, and leaves every identity retryable."""
         second = {**self.identity, "appId": 2, "game_identity_md5": "b" * 32}
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -457,7 +511,9 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             recovered = await self.client.recognize([self.identity])
 
         self.assertEqual(first, [])
+
         self.assertEqual(recovered, [self.answer()])
+
         self.assertEqual(request.call_count, 2)
 
     async def test_recognition_finishing_after_sign_out_does_not_restore_cache(
@@ -469,7 +525,9 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
 
         async def recognize(*_args: object) -> CatalogAnswer:
             started.set()
+
             await finish.wait()
+
             return CatalogAnswer(
                 self.catalog["gameId"],
                 self.catalog["releaseId"],
@@ -487,11 +545,17 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                     ]
                 )
             )
+
             await started.wait()
+
             await self.session.sign_out()
+
             finish.set()
+
             result = await pending
 
         self.assertEqual(result, [])
+
         self.assertIsNone(self.settings().get("gameRecognitions", dict))
+
         request.assert_called_once()

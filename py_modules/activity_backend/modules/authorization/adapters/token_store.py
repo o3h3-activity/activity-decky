@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 ACCESS_TOKEN_SETTING = "activityAccessToken"  # noqa: S105 -- settings key, not a secret
 ACCESS_TOKEN_EXPIRES_AT_SETTING = "activityAccessTokenExpiresAt"  # noqa: S105
 ACTIVITY_RETRO_ACHIEVEMENTS_SETTING = "activityRetroAchievements"
+
 ACTIVITY_RETRO_ACHIEVEMENTS_CREDENTIAL_SYNC_SETTING = (
     "activityRetroAchievementsCredentialSync"
 )
@@ -34,31 +35,40 @@ class SettingsTokenStore:
     def access_token(self) -> str | None:
         """Return the saved token unless its expiry is invalid or elapsed."""
         token = self._settings.get(ACCESS_TOKEN_SETTING, str)
+
         if not token:
             return None
+
         if is_expired(
             self._settings.get(ACCESS_TOKEN_EXPIRES_AT_SETTING, str), self._now
         ):
             self.clear()
+
             return None
+
         return token
 
     def expires_at(self) -> str | None:
         """Return the expiry for a usable saved token."""
         if self.access_token() is None:
             return None
+
         return self._settings.get(ACCESS_TOKEN_EXPIRES_AT_SETTING, str)
 
     def retro_achievements_credentials(self) -> RetroAchievementsCredentials | None:
         """Return credentials only while their paired Activity session is usable."""
         if self.access_token() is None:
             return None
+
         serialized = self._settings.get(ACTIVITY_RETRO_ACHIEVEMENTS_SETTING, object)
+
         if not isinstance(serialized, dict):
             return None
+
         values = cast("dict[object, object]", serialized)
         username = values.get("userName")
         api_key = values.get("apiKey")
+
         if not (
             isinstance(username, str)
             and username.strip()
@@ -66,6 +76,7 @@ class SettingsTokenStore:
             and api_key.strip()
         ):
             return None
+
         return RetroAchievementsCredentials(username, api_key)
 
     def retro_achievements_credential_sync_permitted(self) -> bool:
@@ -83,6 +94,7 @@ class SettingsTokenStore:
         """Serialize credentials only at the settings boundary."""
         if credentials is None:
             return None
+
         return {"userName": credentials.username, "apiKey": credentials.api_key}
 
     def save(
@@ -115,6 +127,7 @@ class SettingsTokenStore:
         """Atomically replace only the still-current token's linked credentials."""
         if not self.matches(token):
             return False
+
         self._settings.update(
             {
                 ACTIVITY_RETRO_ACHIEVEMENTS_CREDENTIAL_SYNC_SETTING: (
@@ -125,6 +138,7 @@ class SettingsTokenStore:
                 ),
             }
         )
+
         return True
 
     def clear(self) -> None:

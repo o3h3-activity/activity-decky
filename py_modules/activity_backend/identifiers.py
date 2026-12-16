@@ -8,6 +8,7 @@ from typing import Literal, NewType, TypedDict, TypeGuard, cast
 _UUID_PATTERN = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
+
 _MD5_PATTERN = re.compile(r"[0-9a-fA-F]{32}")
 
 Platform = NewType("Platform", str)
@@ -29,6 +30,7 @@ _SUPPORTED_PLATFORMS = cast(
         )
     ),
 )
+
 CARTRIDGE_PLATFORMS = frozenset(
     Platform(slug)
     for slug, metadata in _SUPPORTED_PLATFORMS.items()

@@ -41,6 +41,7 @@ class GameIdentity:
         """Namespace whole-file matches without invalidating cached disc answers."""
         if self.uses_file_hash:
             return f"file:{self.platform}:{self.checksum}"
+
         return self.checksum
 
 
@@ -142,18 +143,22 @@ def valid_identity(value: object) -> GameIdentity | None:
     """Select exactly one evidence mode from an untrusted shortcut identity."""
     if not isinstance(value, dict):
         return None
+
     candidate = cast("dict[object, object]", value)
     app_id = candidate.get("appId")
     platform = candidate.get("platform")
+
     if type(app_id) is not int or not is_platform(platform):
         return None
 
     serial: str | None = None
+
     if platform in CARTRIDGE_PLATFORMS:
         checksum = candidate.get("file_md5")
     else:
         checksum = candidate.get("game_identity_md5")
         raw_serial = candidate.get("serial")
+
         if isinstance(raw_serial, str) and raw_serial.strip():
             serial = raw_serial
         elif raw_serial is not None and not isinstance(raw_serial, str):
@@ -161,6 +166,7 @@ def valid_identity(value: object) -> GameIdentity | None:
 
     if not is_md5(checksum):
         return None
+
     return GameIdentity(app_id, platform, checksum.lower(), serial)
 
 
@@ -169,17 +175,24 @@ def group_identities(
 ) -> dict[str, tuple[GameIdentity, list[int]]]:
     """Look up shared evidence only once and keep every shortcut that uses it."""
     groups: dict[str, tuple[GameIdentity, list[int]]] = {}
+
     for raw_identity in identities:
         identity = valid_identity(raw_identity)
+
         if identity is None:
             continue
+
         key = identity.cache_key
         existing = groups.get(key)
+
         if existing is None:
             groups[key] = (identity, [identity.app_id])
         else:
             source, app_ids = existing
+
             app_ids.append(identity.app_id)
+
             if source.serial is None and identity.serial is not None:
                 groups[key] = (identity, app_ids)
+
     return groups

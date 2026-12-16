@@ -31,12 +31,17 @@ class ActivityProxy:
     ) -> ApiResult:
         """Load comments for one game release version."""
         query = valid_activity_query(game_id, release_id, release_revision_id)
+
         if query is None:
             self._logger.error("Invalid activity request")
+
             return api_failure("invalidRequest")
+
         token = self._token("get activity")
+
         if token is None:
             return api_failure("notSignedIn")
+
         return await self._result(
             "get activity", await self._endpoint.get_activity(query, token), token
         )
@@ -49,10 +54,14 @@ class ActivityProxy:
             is_uuid(game_id) and is_uuid(release_id) and is_uuid(release_revision_id)
         ):
             self._logger.error("Invalid friends gameplay route identifier")
+
             return api_failure("invalidRequest")
+
         token = self._token("get friends gameplay")
+
         if token is None:
             return api_failure("notSignedIn")
+
         return await self._result(
             "get friends gameplay",
             await self._endpoint.get_friends_gameplay(
@@ -70,10 +79,14 @@ class ActivityProxy:
             and (not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0)
         ):
             self._logger.error("Invalid profile games pagination")
+
             return api_failure("invalidRequest")
+
         token = self._token("get profile games")
+
         if token is None:
             return api_failure("notSignedIn")
+
         return await self._result(
             "get profile games",
             await self._endpoint.get_profile_games(after, limit, token),
@@ -83,8 +96,10 @@ class ActivityProxy:
     async def get_recent_playtime(self) -> ApiResult:
         """Load the authenticated user's recent playtime response unchanged."""
         token = self._token("get recent playtime")
+
         if token is None:
             return api_failure("notSignedIn")
+
         return await self._result(
             "get recent playtime",
             await self._endpoint.get_recent_playtime(token),
@@ -100,12 +115,17 @@ class ActivityProxy:
     ) -> ApiResult:
         """Create an authenticated comment for one release revision."""
         payload = valid_comment_payload(game_id, release_id, release_revision_id, body)
+
         if payload is None:
             self._logger.error("Invalid comment payload")
+
             return api_failure("invalidRequest")
+
         token = self._token("post comment")
+
         if token is None:
             return api_failure("notSignedIn")
+
         return await self._result(
             "post comment", await self._endpoint.post_comment(payload, token), token
         )
@@ -125,10 +145,14 @@ class ActivityProxy:
             and is_uuid(comment_id)
         ):
             self._logger.error("Invalid comment route identifier")
+
             return api_failure("invalidRequest")
+
         token = self._token("delete comment")
+
         if token is None:
             return api_failure("notSignedIn")
+
         return await self._result(
             "delete comment",
             await self._endpoint.delete_comment(
@@ -139,8 +163,10 @@ class ActivityProxy:
 
     def _token(self, operation: str) -> str | None:
         token = self._session.access_token()
+
         if token is None:
             self._logger.info("Activity API %s skipped: not signed in", operation)
+
         return token
 
     async def _result(
@@ -148,14 +174,17 @@ class ActivityProxy:
     ) -> ApiResult:
         if isinstance(result, EndpointSuccess):
             return api_success(result.data)
+
         if result.error == "unauthorized":
             await self._session.end_session(token)
+
         self._logger.error(
             "Activity API %s failed: %s (HTTP %s)",
             operation,
             result.error,
             result.status,
         )
+
         return api_failure(result.error, result.status)
 
 

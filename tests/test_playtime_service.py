@@ -60,13 +60,18 @@ class _Endpoint:
 
     async def record_playtime(self, _sessions: object, _token: str) -> EndpointSuccess:
         self.calls += 1
+
         self.entered.set()
+
         if self.after_call is not None:
             self.after_call(self.calls)
+
         if self.outcome == "raise":
             raise RuntimeError("transport failure")
+
         if self.outcome == "wait":
             await asyncio.Event().wait()
+
         return EndpointSuccess(self.status, None)
 
 
@@ -76,6 +81,7 @@ class PlaytimeServiceFailureTests(BackendTestCase, unittest.IsolatedAsyncioTestC
     def setUp(self) -> None:
         """Create enabled sharing state with an authenticated session."""
         super().setUp()
+
         self.enabled = True
         self.session = _Session()
 
@@ -111,6 +117,7 @@ class PlaytimeServiceFailureTests(BackendTestCase, unittest.IsolatedAsyncioTestC
         """Hold an indeterminate interval across service recreation."""
         failed_endpoint = _Endpoint("raise")
         failed = self._service(failed_endpoint)
+
         self.assertEqual(
             await self._record(failed),
             {"ok": False, "error": "deliveryUnknown", "status": 0},
@@ -118,10 +125,12 @@ class PlaytimeServiceFailureTests(BackendTestCase, unittest.IsolatedAsyncioTestC
 
         retried_endpoint = _Endpoint()
         recreated = self._service(retried_endpoint)
+
         self.assertEqual(
             await self._record(recreated),
             {"ok": False, "error": "deliveryUnknown", "status": 0},
         )
+
         self.assertEqual(retried_endpoint.calls, 0)
 
     async def test_cancellation_leaves_the_predispatch_mark_held_on_restart(
@@ -130,17 +139,22 @@ class PlaytimeServiceFailureTests(BackendTestCase, unittest.IsolatedAsyncioTestC
         """Hold a pre-dispatch interval after task cancellation."""
         endpoint = _Endpoint("wait")
         task = asyncio.create_task(self._record(self._service(endpoint)))
+
         await endpoint.entered.wait()
+
         task.cancel()
+
         with self.assertRaises(asyncio.CancelledError):
             await task
 
         retried_endpoint = _Endpoint()
         recreated = self._service(retried_endpoint)
+
         self.assertEqual(
             await self._record(recreated),
             {"ok": False, "error": "deliveryUnknown", "status": 0},
         )
+
         self.assertEqual(retried_endpoint.calls, 0)
 
     async def test_opt_in_and_account_match_are_checked_after_current_user_wait(
@@ -151,13 +165,16 @@ class PlaytimeServiceFailureTests(BackendTestCase, unittest.IsolatedAsyncioTestC
 
         async def changed_user() -> ActivityUser:
             self.enabled = False
+
             return _user(STEAM_ID)
 
         service = self._service(endpoint, current_user=changed_user)
+
         self.assertEqual(
             await self._record(service),
             {"ok": False, "error": "sharingDisabled", "status": 0},
         )
+
         self.assertEqual(endpoint.calls, 0)
 
     async def test_sign_out_or_token_change_during_current_user_prevents_dispatch(
@@ -171,6 +188,7 @@ class PlaytimeServiceFailureTests(BackendTestCase, unittest.IsolatedAsyncioTestC
 
                 async def changed_user(token: str | None = replacement) -> ActivityUser:
                     self.session.token = token
+
                     return _user(STEAM_ID)
 
                 self.assertEqual(
@@ -179,6 +197,7 @@ class PlaytimeServiceFailureTests(BackendTestCase, unittest.IsolatedAsyncioTestC
                     ),
                     {"ok": False, "error": "notSignedIn", "status": 0},
                 )
+
                 self.assertEqual(endpoint.calls, 0)
 
     async def test_mismatched_current_account_never_dispatches(self) -> None:
@@ -190,12 +209,15 @@ class PlaytimeServiceFailureTests(BackendTestCase, unittest.IsolatedAsyncioTestC
             await self._record(service),
             {"ok": False, "error": "accountMismatch", "status": 0},
         )
+
         self.assertEqual(endpoint.calls, 0)
 
     async def test_pending_storage_failure_propagates(self) -> None:
         """Propagate durable outbox failures when reading pending work."""
         path = self.path / "playtime.sqlite3"
+
         path.touch()
+
         service = self._service(_Endpoint(), outbox=SQLitePlaytimeOutbox(path))
 
         with self.assertRaises(PlaytimeStorageError):
@@ -204,7 +226,9 @@ class PlaytimeServiceFailureTests(BackendTestCase, unittest.IsolatedAsyncioTestC
     async def test_enqueue_storage_failure_propagates(self) -> None:
         """Propagate durable outbox failures when queuing an interval."""
         path = self.path / "playtime.sqlite3"
+
         path.touch()
+
         service = self._service(_Endpoint(), outbox=SQLitePlaytimeOutbox(path))
 
         with self.assertRaises(PlaytimeStorageError):
@@ -214,6 +238,7 @@ class PlaytimeServiceFailureTests(BackendTestCase, unittest.IsolatedAsyncioTestC
         """Hold a delivered batch when its acknowledgement cannot persist."""
         outbox = SQLitePlaytimeOutbox(self.path / "playtime.sqlite3")
         service = self._service(_Endpoint(), outbox=outbox)
+
         with patch.object(
             outbox, "acknowledge", side_effect=PlaytimeStorageError("disk full")
         ):
@@ -223,31 +248,37 @@ class PlaytimeServiceFailureTests(BackendTestCase, unittest.IsolatedAsyncioTestC
             )
 
         endpoint = _Endpoint()
+
         self.assertEqual(
             await self._record(self._service(endpoint, outbox=outbox)),
             {"ok": False, "error": "deliveryUnknown", "status": 0},
         )
+
         self.assertEqual(endpoint.calls, 0)
 
     async def test_only_http_204_acknowledges_a_dispatch(self) -> None:
         """Acknowledge only an HTTP 204 endpoint response."""
         outbox = SQLitePlaytimeOutbox(self.path / "playtime.sqlite3")
+
         self.assertEqual(
             await self._record(self._service(_Endpoint(status=200), outbox=outbox)),
             {"ok": False, "error": "deliveryUnknown", "status": 200},
         )
 
         endpoint = _Endpoint()
+
         self.assertEqual(
             await self._record(self._service(endpoint, outbox=outbox)),
             {"ok": False, "error": "deliveryUnknown", "status": 0},
         )
+
         self.assertEqual(endpoint.calls, 0)
 
     async def test_policy_revocation_after_first_batch_prevents_the_next_dispatch(
         self,
     ) -> None:
         """Stop dispatching later batches after sharing policy revocation."""
+
         endpoint = _Endpoint(
             after_call=lambda calls: setattr(self, "enabled", calls != 1)
         )
@@ -258,6 +289,7 @@ class PlaytimeServiceFailureTests(BackendTestCase, unittest.IsolatedAsyncioTestC
             ),
             {"ok": False, "error": "sharingDisabled", "status": 0},
         )
+
         self.assertEqual(endpoint.calls, 1)
 
     async def test_final_acknowledgment_succeeds_when_sharing_stops_during_request(
@@ -266,8 +298,10 @@ class PlaytimeServiceFailureTests(BackendTestCase, unittest.IsolatedAsyncioTestC
         """Acknowledge a dispatched batch despite post-dispatch policy change."""
         endpoint = _Endpoint(after_call=lambda _calls: setattr(self, "enabled", False))
         service = self._service(endpoint)
+
         self.assertEqual(
             await self._record(service),
             {"ok": True, "data": None},
         )
+
         self.assertEqual(await service.get_pending_playtime(STEAM_ID), [])

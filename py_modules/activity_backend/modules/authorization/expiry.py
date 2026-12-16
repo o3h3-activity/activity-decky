@@ -11,10 +11,12 @@ if TYPE_CHECKING:
 def _parse_expiry(value: object) -> datetime | None:
     if not isinstance(value, str) or not value:
         return None
+
     try:
         expiry = datetime.fromisoformat(value)
     except ValueError:
         return None
+
     return expiry if expiry.tzinfo is not None else None
 
 
@@ -29,4 +31,5 @@ def is_expired(
 ) -> bool:
     """Return whether an expiry is invalid or no longer in the future."""
     expiry = _parse_expiry(value)
+
     return expiry is None or expiry <= now()

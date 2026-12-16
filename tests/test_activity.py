@@ -20,8 +20,10 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         """Build the proxy with isolated settings and session-ending callback."""
         super().setUp()
+
         self.api = activity_api.ActivityApiClient("https://activity.o3h3.com/api")
         self.token = "saved-token"
+
         self.settings().update(
             {
                 token_store.ACCESS_TOKEN_SETTING: self.token,
@@ -30,7 +32,9 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                 ),
             }
         )
+
         self.authorization = make_authorization(self.settings())
+
         self.proxy = activity_proxy.ActivityProxy(
             ActivityApiEndpoint(self.api), self.authorization, decky.logger
         )
@@ -45,6 +49,7 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         game_id = "a0b1c2d3-1234-4abc-8def-0123456789ab"
         release_id = "b0b1c2d3-1234-4abc-8def-0123456789ab"
         revision_id = "c0b1c2d3-1234-4abc-8def-0123456789ab"
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -55,6 +60,7 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             result, {"ok": True, "data": {"achievements": [], "comments": []}}
         )
+
         request.assert_called_once_with(
             "https://activity.o3h3.com/api/v1/activity?gameId=a0b1c2d3-1234-4abc-8def-0123456789ab&releaseId=b0b1c2d3-1234-4abc-8def-0123456789ab&releaseVersionId=c0b1c2d3-1234-4abc-8def-0123456789ab&bodyFormat=steam-bbcode",
             method="GET",
@@ -64,11 +70,13 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
 
     async def test_get_activity_rejects_invalid_ids(self) -> None:
         """Reject each invalid production comments identity without HTTP."""
+
         valid_ids = (
             "a0b1c2d3-1234-4abc-8def-0123456789ab",
             "b0b1c2d3-1234-4abc-8def-0123456789ab",
             "c0b1c2d3-1234-4abc-8def-0123456789ab",
         )
+
         with patch.object(activity_api, "request_json_status") as request:
             for arguments in (
                 ("not-a-uuid", valid_ids[1], valid_ids[2]),
@@ -79,6 +87,7 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                     await self.proxy.get_activity(*arguments),
                     {"ok": False, "error": "invalidRequest", "status": 0},
                 )
+
         request.assert_not_called()
 
     async def test_get_friends_gameplay_requests_nested_release_version(
@@ -88,6 +97,7 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         game_id = "11111111-1234-4abc-8def-0123456789ab"
         release_id = "22222222-1234-4abc-8def-0123456789ab"
         revision_id = "a0b1c2d3-1234-4abc-8def-0123456789ab"
+
         body = [
             {
                 "hasPlayed": True,
@@ -101,6 +111,7 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                 "minutesPlayedTotal": 20,
             }
         ]
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -111,6 +122,7 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(result, {"ok": True, "data": body})
+
         request.assert_called_once_with(
             f"https://activity.o3h3.com/api/v1/games/{game_id}/releases/{release_id}/versions/{revision_id}/friends",
             method="GET",
@@ -124,16 +136,19 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         """Every identifier in the friends route must be a UUID."""
         valid_id = "0f1e2d3c-1234-4abc-8def-0123456789ab"
         failure = {"ok": False, "error": "invalidRequest", "status": 0}
+
         with patch.object(activity_api, "request_json_status") as request:
             for invalid_id in (None, "", "not-a-uuid"):
                 for index in range(3):
                     identifiers: list[object] = [valid_id, valid_id, valid_id]
                     identifiers[index] = invalid_id
+
                     with self.subTest(index=index, value=invalid_id):
                         self.assertEqual(
                             await self.proxy.get_friends_gameplay(*identifiers),
                             failure,
                         )
+
         request.assert_not_called()
 
     async def test_post_comment_sends_steam_bbcode_body(self) -> None:
@@ -141,6 +156,7 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         game_id = "11111111-1234-4abc-8def-0123456789ab"
         release_id = "0f1e2d3c-1234-4abc-8def-0123456789ab"
         revision_id = "a0b1c2d3-1234-4abc-8def-0123456789ab"
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -151,6 +167,7 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(result, {"ok": True, "data": {"id": "comment"}})
+
         request.assert_called_once_with(
             f"https://activity.o3h3.com/api/v1/games/{game_id}/releases/{release_id}/versions/{revision_id}/comments",
             method="POST",
@@ -167,25 +184,30 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         """Every identifier in the version-scoped route must be a UUID."""
         valid_id = "0f1e2d3c-1234-4abc-8def-0123456789ab"
         failure = {"ok": False, "error": "invalidRequest", "status": 0}
+
         with patch.object(activity_api, "request_json_status") as request:
             for invalid_id in (None, "", "not-a-uuid"):
                 for index in range(3):
                     identifiers: list[object] = [valid_id, valid_id, valid_id]
                     identifiers[index] = invalid_id
+
                     with self.subTest(index=index, value=invalid_id):
                         self.assertEqual(
                             await self.proxy.post_comment(*identifiers, "hi"), failure
                         )
+
                         self.assertEqual(
                             await self.proxy.delete_comment(*identifiers, valid_id),
                             failure,
                         )
+
                 self.assertEqual(
                     await self.proxy.delete_comment(
                         valid_id, valid_id, valid_id, invalid_id
                     ),
                     failure,
                 )
+
         request.assert_not_called()
 
     async def test_delete_comment_maps_empty_success_to_null(self) -> None:
@@ -194,6 +216,7 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         release_id = "22222222-1234-4abc-8def-0123456789ab"
         revision_id = "33333333-1234-4abc-8def-0123456789ab"
         comment_id = "0f1e2d3c-1234-4abc-8def-0123456789ab"
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -204,6 +227,7 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(result, {"ok": True, "data": None})
+
         request.assert_called_once_with(
             f"https://activity.o3h3.com/api/v1/games/{game_id}/releases/{release_id}/versions/{revision_id}/comments/{comment_id}",
             method="DELETE",
@@ -218,8 +242,10 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
 
         def rejected_response(_: str, **__: object) -> HttpJsonResponse:
             request_started.set()
+
             if not release_request.wait(timeout=5):
                 raise TimeoutError("Comments request was not released")
+
             return self._response(401, {"error": "unauthorized"})
 
         with patch.object(
@@ -232,17 +258,22 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                     "c0b1c2d3-1234-4abc-8def-0123456789ab",
                 )
             )
+
             try:
                 self.assertTrue(await asyncio.to_thread(request_started.wait, 5))
+
                 self.settings().update(
                     {token_store.ACCESS_TOKEN_SETTING: "replacement-token"}
                 )
             finally:
                 release_request.set()
+
                 result = await request
 
         self.assertEqual(result, {"ok": False, "error": "unauthorized", "status": 401})
+
         self.assertEqual(self.authorization.access_token(), "replacement-token")
+
         self.assertEqual(self.authorization.get_state()["status"], "signedIn")
 
     async def test_comments_401_removes_the_current_session(self) -> None:
@@ -259,7 +290,9 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(result, {"ok": False, "error": "unauthorized", "status": 401})
+
         self.assertIsNone(self.authorization.access_token())
+
         self.assertEqual(self.authorization.get_state()["status"], "signedOut")
 
     async def test_comments_failures_preserve_error_classification_and_session(
@@ -284,20 +317,24 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(
                     result, {"ok": False, "error": error, "status": status}
                 )
+
                 self.assertEqual(self.authorization.access_token(), self.token)
 
     async def test_profile_games_preserves_response_data_and_cursor(self) -> None:
         """Pass the opaque cursor and profile response through unchanged."""
+
         body = {
             "items": [{"gameId": "game", "title": "Game"}],
             "nextCursor": "opaque-next",
         }
+
         with patch.object(
             activity_api, "request_json_status", return_value=self._response(200, body)
         ) as request:
             result = await self.proxy.get_profile_games("opaque-after", 25)
 
         self.assertEqual(result, {"ok": True, "data": body})
+
         request.assert_called_once_with(
             "https://activity.o3h3.com/api/v1/me/games?after=opaque-after&limit=25",
             method="GET",
@@ -307,17 +344,20 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
 
     async def test_recent_playtime_preserves_response_data(self) -> None:
         """Pass the recent playtime response through unchanged."""
+
         body = {
             "minutesPlayedLastTwoWeeks": 10,
             "versions": [],
             "versionsPlayedLastTwoWeeks": 0,
         }
+
         with patch.object(
             activity_api, "request_json_status", return_value=self._response(200, body)
         ) as request:
             result = await self.proxy.get_recent_playtime()
 
         self.assertEqual(result, {"ok": True, "data": body})
+
         request.assert_called_once_with(
             "https://activity.o3h3.com/api/v1/me/playtime/recent",
             method="GET",
@@ -335,4 +375,5 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             result = await self.proxy.get_profile_games()
 
         self.assertEqual(result, {"ok": False, "error": "unauthorized", "status": 401})
+
         self.assertIsNone(self.authorization.access_token())

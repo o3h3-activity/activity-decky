@@ -28,6 +28,7 @@ def valid_activity_query(
     """Validate game, release, and release-version identities."""
     if not (is_uuid(game_id) and is_uuid(release_id) and is_uuid(release_revision_id)):
         return None
+
     return {
         "game_id": game_id,
         "release_id": release_id,
@@ -47,6 +48,7 @@ def valid_comment_payload(
         and body.strip()
     ):
         return None
+
     return {
         "game_id": game_id,
         "release_id": release_id,

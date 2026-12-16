@@ -20,7 +20,10 @@ class GameAnatomyNativeOperations:
     def load(self) -> GameAnatomy:
         """Import and return the extension's structural API."""
         plugin_bin = str(self._plugin_directory / "bin")
+
         if plugin_bin not in sys.path:
             sys.path.insert(0, plugin_bin)
+
         module = importlib.import_module("game_anatomy")
+
         return cast("GameAnatomy", cast("object", module))

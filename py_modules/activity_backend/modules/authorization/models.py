@@ -58,6 +58,7 @@ class ApprovedToken:
     token: str
     expires_at: str
     retro_achievements_credential_sync: bool
+
     retro_achievements: RetroAchievementsCredentials | None = field(
         default=None, repr=False
     )
@@ -111,6 +112,7 @@ class DevicePollOutcome:
         "invalid",
         "unreachable",
     ]
+
     retry_after_seconds: int = 0
     http_status: int | None = None
 

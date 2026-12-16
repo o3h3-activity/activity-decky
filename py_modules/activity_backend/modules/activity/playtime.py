@@ -51,6 +51,7 @@ def valid_pending_playtime(
 ) -> PendingPlaytime | None:
     """Validate one exact committed Steam interval before durable delivery."""
     interval = _interval(started_at, ended_at)
+
     if (
         not isinstance(app_id, int)
         or isinstance(app_id, bool)
@@ -58,6 +59,7 @@ def valid_pending_playtime(
         or interval is None
     ):
         return None
+
     return {"appId": app_id, "startedAt": interval[0], "endedAt": interval[1]}
 
 
@@ -70,11 +72,13 @@ def valid_playtime_request(
 ) -> PlaytimeRequest | None:
     """Validate a release identity and exact JavaScript-safe millisecond interval."""
     interval = _interval(started_at, ended_at)
+
     if (
         not (is_uuid(game_id) and is_uuid(release_id) and is_uuid(release_revision_id))
         or interval is None
     ):
         return None
+
     return {
         "game_id": game_id,
         "release_id": release_id,
@@ -87,13 +91,16 @@ def valid_playtime_request(
 def iter_utc_days(started_at: int, ended_at: int) -> Iterator[tuple[str, int]]:
     """Yield UTC-day contributions without materializing long intervals."""
     current = started_at
+
     while current < ended_at:
         day_number = current // MILLISECONDS_PER_DAY
         utc_day = _utc_day(day_number)
+
         if utc_day is None:
             raise ValueError(
                 "Validated playtime timestamp has no representable UTC date"
             )
+
         next_midnight = (day_number + 1) * MILLISECONDS_PER_DAY
         duration = min(ended_at, next_midnight) - current
         yield utc_day, duration
@@ -104,10 +111,13 @@ def _interval(start: object, end: object) -> tuple[int, int] | None:
     """Validate nondecreasing exact JavaScript-safe timestamps with UTC dates."""
     if not (_timestamp(start) and _timestamp(end)) or end < start:
         return None
+
     if _utc_day(start // MILLISECONDS_PER_DAY) is None:
         return None
+
     if end > start and _utc_day((end - 1) // MILLISECONDS_PER_DAY) is None:
         return None
+
     return start, end
 
 

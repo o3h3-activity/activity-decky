@@ -19,8 +19,10 @@ def _join_api_path(base_path: str, route_path: str) -> str:
     """Join a configured API base path without duplicating its prefix."""
     base = base_path.rstrip("/")
     route = f"/{route_path.lstrip('/')}"
+
     if base and (route == base or route.startswith(f"{base}/")):
         return route
+
     return f"{base}{route}"
 
 
@@ -33,6 +35,7 @@ class ActivityApiClient:
     def url(self, route_path: str, query: Sequence[tuple[str, str]] = ()) -> str:
         """Build an Activity route URL with ordered query pairs."""
         origin = urlsplit(self._base_url)
+
         return urlunsplit(
             (
                 origin.scheme,
@@ -53,6 +56,7 @@ class ActivityApiClient:
         token: str | None = None,
     ) -> HttpJsonResponse | None:
         """Drain a blocking request before propagating caller cancellation."""
+
         request_task = asyncio.create_task(
             asyncio.to_thread(
                 request_json_status,
@@ -63,10 +67,12 @@ class ActivityApiClient:
             ),
             name="activity.http",
         )
+
         try:
             return await asyncio.shield(request_task)
         except asyncio.CancelledError:
             # Drain the worker without replacing the caller's cancellation.
             with suppress(Exception):
                 await request_task
+
             raise

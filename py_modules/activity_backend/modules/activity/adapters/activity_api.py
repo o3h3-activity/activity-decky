@@ -62,10 +62,13 @@ class ActivityApiEndpoint(ActivityEndpoint):
     ) -> EndpointResult:
         """List release versions played or voted for by the authenticated user."""
         query: list[tuple[str, str]] = []
+
         if after is not None:
             query.append(("after", after))
+
         if limit is not None:
             query.append(("limit", str(limit)))
+
         return await self._send("GET", PROFILE_GAMES_PATH, query, None, token, False)
 
     async def get_recent_playtime(self, token: str) -> EndpointResult:
@@ -110,11 +113,14 @@ class ActivityApiEndpoint(ActivityEndpoint):
         self, sessions: Sequence[RecordPlaytimeSession], token: str
     ) -> EndpointResult:
         """Atomically add no more than one thousand whole-second sessions."""
+
         result = await self._send(
             "POST", PLAYTIME_DAYS_PATH, (), list(sessions), token, True
         )
+
         if isinstance(result, EndpointSuccess) and result.status != 204:
             return EndpointFailure("invalidResponse", result.status)
+
         return result
 
     @staticmethod
@@ -136,14 +142,19 @@ class ActivityApiEndpoint(ActivityEndpoint):
         response = await self._transport.send(
             method, route_path, query=query, body=body, token=token
         )
+
         if response is None:
             return EndpointFailure("unreachable", 0)
+
         if response.status == 401:
             return EndpointFailure("unauthorized", 401)
+
         if response.status >= 400:
             return EndpointFailure("httpError", response.status)
+
         if response.body is None and not allow_empty_success:
             return EndpointFailure("invalidResponse", response.status)
+
         return EndpointSuccess(response.status, response.body)
 
 

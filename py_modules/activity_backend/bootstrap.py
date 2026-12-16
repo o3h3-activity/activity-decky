@@ -63,15 +63,18 @@ def build_backend(
     """Construct explicit dependencies from the runtime's paths and logger."""
     settings = SettingsStore(settings_directory / SETTINGS_FILE_NAME)
     transport = ActivityApiClient()
+
     identities = GameIdentityBatch(
         home, GameAnatomyNativeOperations(plugin_directory), logger
     )
+
     authorization = DeviceAuthorizationClient(
         SettingsTokenStore(settings),
         ActivityDeviceAuthorizationEndpoint(transport),
         logger,
         DeckyAuthorizationEmitter().emit,
     )
+
     return Backend(
         settings=settings,
         identities=identities,

@@ -34,6 +34,7 @@ class Session:
     async def sync_retro_achievements_credentials(self) -> object:
         """Model the authorization-owned credential refresh before progress work."""
         self.sync_calls += 1
+
         return {}
 
     def retro_achievements_credentials(self) -> RetroAchievementsCredentials | None:
@@ -58,9 +59,11 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         self, session: Session
     ) -> retro_achievements.RetroAchievementsClient:
         """Return a client using one supplied session dependency."""
+
         identities = game_identity.GameIdentityBatch(
             self.path, GameAnatomyNativeOperations(self.path), decky.logger
         )
+
         return retro_achievements.RetroAchievementsClient(
             session,
             RetroAchievementsHttpApi(),
@@ -72,8 +75,11 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         """Use session-issued credentials while retaining game-id caching."""
         client = self.client(RetroAchievementsCredentials("user", "key"))
         rom = self.path / "game.iso"
+
         rom.write_bytes(b"rom")
+
         blueprint = MagicMock()
+
         blueprint.game_info.return_value = {
             "platform": "ps1",
             "identity_md5": "a" * 32,
@@ -85,6 +91,7 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             """Return distinct deterministic lookup and progress responses."""
             if url == ra_http.RA_CONNECT_URL:
                 return {"Success": True, "GameID": 42}
+
             return {"ok": True}
 
         with (
@@ -95,9 +102,13 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             second_result = await client.get_progress("~/game.iso")
 
         self.assertEqual(result, {"ok": True})
+
         self.assertEqual(second_result, {"ok": True})
+
         blueprint.game_info.assert_called_once_with(str(rom))
+
         progress_url = request.call_args_list[1].args[0]
+
         self.assertEqual(
             parse_qs(urlsplit(progress_url).query),
             {"z": ["user"], "y": ["key"], "u": ["user"], "g": ["42"]},
@@ -107,7 +118,9 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         """Cache lookup failures without issuing network requests."""
         client = self.client(RetroAchievementsCredentials("user", "key"))
         rom = self.path / "game.iso"
+
         rom.write_bytes(b"rom")
+
         blueprint = MagicMock()
         blueprint.game_info.side_effect = RuntimeError("unrecognized")
 
@@ -116,9 +129,11 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             patch.object(ra_http, "request_json") as request,
         ):
             self.assertIsNone(await client.get_progress("~/game.iso"))
+
             self.assertIsNone(await client.get_progress("~/game.iso"))
 
         blueprint.game_info.assert_called_once_with(str(rom))
+
         request.assert_not_called()
 
     async def test_missing_session_credentials_skip_rom_lookup_and_network(
@@ -127,6 +142,7 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         """Treat an invalid or expired Activity session as unconfigured."""
         session = Session(None)
         client = self.client_for(session)
+
         with (
             patch.object(GameAnatomyNativeOperations, "load") as load,
             patch.object(ra_http, "request_json") as request,
@@ -134,13 +150,16 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await client.get_progress("~/game.iso"))
 
         self.assertEqual(session.sync_calls, 1)
+
         load.assert_not_called()
+
         request.assert_not_called()
 
     async def test_approved_device_response_uses_issued_credentials_for_progress(
         self,
     ) -> None:
         """Use credentials from an approved device response in local RA requests."""
+
         approved = ActivityDeviceAuthorizationEndpoint._decode_poll(
             HttpJsonResponse(
                 200,
@@ -158,12 +177,19 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                 0,
             )
         )
+
         self.assertEqual(approved.kind, "approved")
+
         plugin = activity_main.Plugin()
+
         await plugin.backend.authorization._save_approved_token(approved.approved_token)
+
         rom = self.path / "game.iso"
+
         rom.write_bytes(b"rom")
+
         blueprint = MagicMock()
+
         blueprint.game_info.return_value = {
             "platform": "ps1",
             "identity_md5": "a" * 32,
@@ -175,6 +201,7 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             """Return deterministic game-id and progress responses."""
             if url == ra_http.RA_CONNECT_URL:
                 return {"Success": True, "GameID": 42}
+
             return {"ok": True}
 
         with (
@@ -186,6 +213,7 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             )
 
         progress_url = request.call_args_list[1].args[0]
+
         self.assertEqual(
             parse_qs(urlsplit(progress_url).query),
             {
@@ -201,7 +229,9 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         session = Session(RetroAchievementsCredentials("first-user", "first-key"))
         client = self.client_for(session)
         rom = self.path / "game.iso"
+
         rom.write_bytes(b"rom")
+
         identity_started = threading.Event()
         release_identity = threading.Event()
         blueprint = MagicMock()
@@ -209,7 +239,9 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         def game_info(_path: str) -> object:
             """Wait until the Activity session has been replaced."""
             identity_started.set()
+
             _ = release_identity.wait(timeout=5)
+
             return {
                 "platform": "ps1",
                 "identity_md5": "a" * 32,
@@ -218,6 +250,7 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             }
 
         blueprint.game_info.side_effect = game_info
+
         with (
             patch.object(GameAnatomyNativeOperations, "load", return_value=blueprint),
             patch.object(
@@ -227,11 +260,15 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             ) as request,
         ):
             progress = asyncio.create_task(client.get_progress("~/game.iso"))
+
             self.assertTrue(await asyncio.to_thread(identity_started.wait, 5))
+
             session.set_credentials(
                 RetroAchievementsCredentials("second-user", "second-key")
             )
+
             release_identity.set()
+
             self.assertIsNone(await progress)
 
         self.assertEqual(
@@ -243,10 +280,13 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         session = Session(RetroAchievementsCredentials("user", "key"))
         client = self.client_for(session)
         rom = self.path / "game.iso"
+
         rom.write_bytes(b"rom")
+
         progress_requested = threading.Event()
         release_progress = threading.Event()
         blueprint = MagicMock()
+
         blueprint.game_info.return_value = {
             "platform": "ps1",
             "identity_md5": "a" * 32,
@@ -258,8 +298,11 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             """Hold the progress request until the session is signed out."""
             if url == ra_http.RA_CONNECT_URL:
                 return {"Success": True, "GameID": 42}
+
             progress_requested.set()
+
             _ = release_progress.wait(timeout=5)
+
             return {"ok": True}
 
         with (
@@ -267,7 +310,11 @@ class RetroAchievementsTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             patch.object(ra_http, "request_json", side_effect=request_json),
         ):
             progress = asyncio.create_task(client.get_progress("~/game.iso"))
+
             self.assertTrue(await asyncio.to_thread(progress_requested.wait, 5))
+
             session.set_credentials(None)
+
             release_progress.set()
+
             self.assertIsNone(await progress)

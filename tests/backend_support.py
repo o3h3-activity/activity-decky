@@ -20,10 +20,13 @@ decky = types.ModuleType("decky")
 decky.DECKY_PLUGIN_VERSION = "test"
 decky.DECKY_PLUGIN_DIR = str(ROOT)
 decky.logger = logging.getLogger("activity-tests")
+
 decky.logger.addHandler(logging.NullHandler())
+
 decky.logger.propagate = False
 decky.emit = AsyncMock()
 sys.modules["decky"] = decky
+
 sys.path.insert(0, str(ROOT / "py_modules"))
 
 from activity_backend.infrastructure.activity_transport import (  # noqa: E402
@@ -44,10 +47,13 @@ from activity_backend.modules.authorization.api import (  # noqa: E402
 )
 
 main_spec = importlib.util.spec_from_file_location("activity_main", ROOT / "main.py")
+
 if main_spec is None or main_spec.loader is None:
     raise RuntimeError("Could not load main.py for backend tests")
+
 activity_main = importlib.util.module_from_spec(main_spec)
 sys.modules[main_spec.name] = activity_main
+
 main_spec.loader.exec_module(activity_main)
 
 

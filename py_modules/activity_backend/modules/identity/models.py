@@ -53,8 +53,10 @@ def supported_rom_path(value: object, home: Path) -> Path | None:
         return None
 
     path = home / value[2:] if value.startswith("~/") else Path(value)
+
     if not path.is_absolute() or path.suffix.lower() not in SUPPORTED_ROM_SUFFIXES:
         return None
+
     return path
 
 
@@ -71,12 +73,14 @@ def validated_identity(info: object) -> GameIdentity | None:
     """
     if not isinstance(info, dict):
         return None
+
     fields = cast("dict[object, object]", info)
     platform = fields.get("platform")
     game_identity_md5 = fields.get("identity_md5")
     file_md5 = fields.get("file_md5")
     rcheevos_id = fields.get("retroachievements_platform_id")
     serial = fields.get("serial")
+
     if (
         not is_platform(platform)
         or not is_md5(game_identity_md5)
@@ -85,12 +89,15 @@ def validated_identity(info: object) -> GameIdentity | None:
         or (serial is not None and not isinstance(serial, str))
     ):
         return None
+
     identity: GameIdentity = {
         "platform": platform,
         "game_identity_md5": game_identity_md5.lower(),
         "rcheevos_id": rcheevos_id,
         "serial": serial,
     }
+
     if is_md5(file_md5):
         identity["file_md5"] = file_md5.lower()
+
     return identity

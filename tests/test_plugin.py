@@ -16,10 +16,13 @@ class PluginTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         plugin = activity_main.Plugin()
 
         self.assertIsNone(await plugin.get_debug_enabled())
+
         await plugin.set_debug_enabled(True)
 
         self.assertTrue(await plugin.get_debug_enabled())
+
         settings_path = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "activity.json"
+
         self.assertEqual(
             json.loads(settings_path.read_text(encoding="utf-8")),
             {"isDebugEnabled": True},
@@ -28,17 +31,25 @@ class PluginTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
     async def test_debug_preference_controls_backend_log_level(self) -> None:
         """Toggle backend debug logs and restore the saved preference."""
         self.addCleanup(decky.logger.setLevel, decky.logger.level)
+
         plugin = activity_main.Plugin()
 
         await plugin.set_debug_enabled(True)
+
         self.assertTrue(decky.logger.isEnabledFor(logging.DEBUG))
+
         await plugin.set_debug_enabled(False)
+
         self.assertFalse(decky.logger.isEnabledFor(logging.DEBUG))
+
         self.assertTrue(decky.logger.isEnabledFor(logging.ERROR))
 
         await plugin.set_debug_enabled(True)
+
         decky.logger.setLevel(logging.INFO)
+
         await activity_main.Plugin()._main()
+
         self.assertTrue(decky.logger.isEnabledFor(logging.DEBUG))
 
     async def test_play_time_sync_is_off_until_the_user_opts_in(self) -> None:
@@ -46,7 +57,11 @@ class PluginTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         plugin = activity_main.Plugin()
 
         self.assertFalse(await plugin.get_play_time_sync_enabled())
+
         await plugin.set_play_time_sync_enabled(True)
+
         self.assertTrue(await activity_main.Plugin().get_play_time_sync_enabled())
+
         await plugin.set_play_time_sync_enabled(False)
+
         self.assertFalse(await plugin.get_play_time_sync_enabled())

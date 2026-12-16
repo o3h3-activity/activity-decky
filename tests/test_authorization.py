@@ -20,12 +20,15 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
     def setUp(self) -> None:
         """Create a deterministic polling client."""
         super().setUp()
+
         decky.emit.reset_mock()
+
         self.now = 0.0
         self.sleeps: list[float] = []
 
         async def sleep(seconds: float) -> None:
             self.sleeps.append(seconds)
+
             self.now += seconds
 
         self.client = make_authorization(
@@ -54,11 +57,13 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
     async def _start_and_wait(self) -> None:
         """Start polling and await its terminal task."""
         await self.client.start()
+
         self.assertIsNotNone(self.client._task)
         await self.client._task
 
     async def test_slow_down_increases_the_next_poll_interval(self) -> None:
         """Add the RFC slow-down interval before the following token request."""
+
         approved = {
             "status": "approved",
             "accessToken": "pat_" + "0" * 64,
@@ -66,6 +71,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             "expiresAt": "2998-10-27T00:00:00+00:00",
             "retroAchievementsCredentialSync": False,
         }
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -81,6 +87,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
 
     async def test_poll_rate_limit_uses_retry_after_for_the_next_interval(self) -> None:
         """Honor a longer server-directed rate-limit delay."""
+
         approved = {
             "status": "approved",
             "accessToken": "pat_" + "0" * 64,
@@ -88,6 +95,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             "expiresAt": "2998-10-27T00:00:00+00:00",
             "retroAchievementsCredentialSync": False,
         }
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -103,6 +111,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
 
     async def test_transient_failures_use_capped_exponential_backoff(self) -> None:
         """Increase only the transient-failure delay until its configured cap."""
+
         approved = {
             "status": "approved",
             "accessToken": "pat_" + "0" * 64,
@@ -110,6 +119,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             "expiresAt": "2998-10-27T00:00:00+00:00",
             "retroAchievementsCredentialSync": False,
         }
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -126,6 +136,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             await self._start_and_wait()
 
         self.assertEqual(self.sleeps, [5, 10, 15, 25, 45, 65])
+
         self.assertEqual(
             [delay - self.start_body["interval"] for delay in self.sleeps[1:]],
             [5, 10, 20, 40, 60],
@@ -133,6 +144,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
 
     async def test_non_5xx_response_resets_only_failure_backoff(self) -> None:
         """Keep the grant interval while dropping transient-failure delay."""
+
         approved = {
             "status": "approved",
             "accessToken": "pat_" + "0" * 64,
@@ -140,6 +152,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             "expiresAt": "2998-10-27T00:00:00+00:00",
             "retroAchievementsCredentialSync": False,
         }
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -176,6 +189,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             await self._start_and_wait()
 
         self.assertEqual(request.call_count, 8)
+
         self.assertEqual(
             [call.args[1]["status"] for call in decky.emit.call_args_list],
             ["starting", "pending", "denied"],
@@ -183,6 +197,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
 
     async def test_token_limit_instruction_keeps_polling(self) -> None:
         """Publish the revocation instruction and continue the same grant."""
+
         approved = {
             "status": "approved",
             "accessToken": "pat_" + "0" * 64,
@@ -190,6 +205,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             "expiresAt": "2998-10-27T00:00:00+00:00",
             "retroAchievementsCredentialSync": False,
         }
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -204,13 +220,18 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             await self._start_and_wait()
 
         self.assertEqual(self.sleeps, [5, 5, 5, 5])
+
         self.assertEqual(self.client.get_state()["status"], "signedIn")
+
         emitted_states = [call.args[1] for call in decky.emit.call_args_list]
+
         self.assertEqual(
             [state["status"] for state in emitted_states],
             ["starting", "pending", "pending", "signedIn"],
         )
+
         self.assertEqual(emitted_states[1]["message"], "")
+
         self.assertIn(
             "http://activity.example:3000/settings/access-tokens",
             emitted_states[2]["message"],
@@ -220,6 +241,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
         self,
     ) -> None:
         """Publish the wall-clock code expiry and Activity access-tokens URL."""
+
         approved = {
             "status": "approved",
             "accessToken": "pat_" + "0" * 64,
@@ -227,6 +249,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             "expiresAt": "2998-10-27T00:00:00+00:00",
             "retroAchievementsCredentialSync": False,
         }
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -243,18 +266,25 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             for call in decky.emit.call_args_list
             if call.args[1]["status"] == "pending"
         )
+
         self.assertEqual(pending["codeExpiresAt"], 1_600_000)
+
         self.assertEqual(
             pending["accessTokensUrl"],
             "http://activity.example:3000/settings/access-tokens",
         )
+
         final_state = self.client.get_state()
+
         self.assertEqual(final_state["status"], "signedIn")
+
         self.assertEqual(final_state["codeExpiresAt"], 0)
+
         self.assertEqual(final_state["accessTokensUrl"], "")
 
     async def test_valid_approval_persists_token_and_expiry_together(self) -> None:
         """Save a valid bearer token and expiry after the exact token request."""
+
         approved = {
             "status": "approved",
             "accessToken": "pat_" + "0" * 64,
@@ -262,6 +292,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             "expiresAt": "2998-10-27T00:00:00Z",
             "retroAchievementsCredentialSync": False,
         }
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -276,16 +307,21 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             self.settings().get(token_store.ACCESS_TOKEN_SETTING, str),
             approved["accessToken"],
         )
+
         self.assertEqual(
             self.settings().get(token_store.ACCESS_TOKEN_EXPIRES_AT_SETTING, str),
             approved["expiresAt"],
         )
+
         self.assertEqual(self.client.get_state()["status"], "signedIn")
+
         token_request = request.call_args_list[-1]
+
         self.assertEqual(
             token_request.args,
             ("https://activity.o3h3.com/api/v1/auth/device/token",),
         )
+
         self.assertEqual(
             token_request.kwargs,
             {
@@ -299,6 +335,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
         self,
     ) -> None:
         """Store approved credentials with their bearer session."""
+
         approved = {
             "status": "approved",
             "accessToken": "pat_" + "2" * 64,
@@ -307,6 +344,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             "retroAchievementsCredentialSync": True,
             "retroAchievements": {"userName": "DeckPlayer", "apiKey": "ra-secret"},
         }
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -318,17 +356,26 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             await self._start_and_wait()
 
         credentials = self.client.retro_achievements_credentials()
+
         self.assertIsInstance(credentials, RetroAchievementsCredentials)
+
         self.assertEqual(credentials.username, "DeckPlayer")
+
         self.assertEqual(credentials.api_key, "ra-secret")
+
         self.assertNotIn("DeckPlayer", repr(credentials))
+
         self.assertNotIn("ra-secret", repr(credentials))
+
         self.assertEqual(
             self.settings().get("activityRetroAchievements", dict),
             {"userName": "DeckPlayer", "apiKey": "ra-secret"},
         )
+
         self.assertTrue(self.client.get_state()["retroAchievementsLinked"])
+
         self.assertTrue(self.client.get_state()["retroAchievementsCredentialSync"])
+
         self.assertTrue(
             self.settings().get(
                 token_store.ACTIVITY_RETRO_ACHIEVEMENTS_CREDENTIAL_SYNC_SETTING, bool
@@ -339,6 +386,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
         self,
     ) -> None:
         """Keep an Activity-only approval free of credentials from its old session."""
+
         approved = {
             "status": "approved",
             "accessToken": "pat_" + "3" * 64,
@@ -346,6 +394,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             "expiresAt": "2998-10-27T00:00:00+00:00",
             "retroAchievementsCredentialSync": False,
         }
+
         self.settings().update(
             {
                 "activityRetroAchievements": {
@@ -354,6 +403,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                 },
             }
         )
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -365,12 +415,16 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             await self._start_and_wait()
 
         self.assertIsNone(self.client.retro_achievements_credentials())
+
         self.assertIsNone(self.settings().get("activityRetroAchievements", dict))
+
         self.assertFalse(self.client.get_state()["retroAchievementsLinked"])
+
         self.assertFalse(self.client.get_state()["retroAchievementsCredentialSync"])
 
     async def test_approval_with_null_retro_achievements_is_activity_only(self) -> None:
         """Accept an explicit null RetroAchievements credential bundle."""
+
         approved = {
             "status": "approved",
             "accessToken": "pat_" + "4" * 64,
@@ -379,6 +433,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             "retroAchievementsCredentialSync": True,
             "retroAchievements": None,
         }
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -390,13 +445,16 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             await self._start_and_wait()
 
         self.assertEqual(self.client.get_state()["status"], "signedIn")
+
         self.assertIsNone(self.client.retro_achievements_credentials())
+
         self.assertTrue(self.client.get_state()["retroAchievementsCredentialSync"])
 
     async def test_approval_rejects_malformed_retro_achievements_credentials(
         self,
     ) -> None:
         """Reject incomplete or invalid credential bundles."""
+
         malformed_credentials = (
             {},
             {"userName": "", "apiKey": "ra-secret"},
@@ -404,6 +462,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             {"userName": "DeckPlayer", "apiKey": None},
             "not-an-object",
         )
+
         for retro_achievements in malformed_credentials:
             with self.subTest(retro_achievements=retro_achievements):
                 approved = {
@@ -414,6 +473,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                     "retroAchievementsCredentialSync": True,
                     "retroAchievements": retro_achievements,
                 }
+
                 with patch.object(
                     activity_api,
                     "request_json_status",
@@ -425,7 +485,9 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                     await self._start_and_wait()
 
                 self.assertEqual(self.client.get_state()["status"], "error")
+
                 self.assertIsNone(self.client.retro_achievements_credentials())
+
                 self.assertIsNone(
                     self.settings().get("activityRetroAchievements", dict)
                 )
@@ -434,6 +496,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
         self,
     ) -> None:
         """Keep approved RetroAchievements values out of every frontend snapshot."""
+
         approved = {
             "status": "approved",
             "accessToken": "pat_" + "6" * 64,
@@ -442,6 +505,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             "retroAchievementsCredentialSync": True,
             "retroAchievements": {"userName": "DeckPlayer", "apiKey": "ra-secret"},
         }
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -453,17 +517,22 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             await self._start_and_wait()
 
         states = [self.client.get_state()]
+
         states.extend(call.args[1] for call in decky.emit.call_args_list)
+
         for state in states:
             with self.subTest(state=state):
                 self.assertNotIn("retroAchievements", state)
+
                 self.assertNotIn("DeckPlayer", state.values())
+
                 self.assertNotIn("ra-secret", state.values())
 
     async def test_approval_accepts_nonempty_bearer_tokens_case_insensitively(
         self,
     ) -> None:
         """Persist any non-empty bearer access token accepted by the API contract."""
+
         approved = {
             "status": "approved",
             "accessToken": "opaque token",
@@ -471,6 +540,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             "expiresAt": "2999-10-27T00:00:00+00:00",
             "retroAchievementsCredentialSync": False,
         }
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -500,8 +570,10 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                     "expiresAt": expires_at,
                     "retroAchievementsCredentialSync": False,
                 }
+
                 if token_type is not None:
                     approved["tokenType"] = token_type
+
                 with patch.object(
                     activity_api,
                     "request_json_status",
@@ -513,6 +585,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                     await self._start_and_wait()
 
                 self.assertEqual(self.client.get_state()["status"], "error")
+
                 self.assertIsNone(
                     self.settings().get(token_store.ACCESS_TOKEN_SETTING, str)
                 )
@@ -527,8 +600,10 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                     "tokenType": "Bearer",
                     "expiresAt": "2999-10-27T00:00:00+00:00",
                 }
+
                 if permission is not None:
                     approved["retroAchievementsCredentialSync"] = permission
+
                 with patch.object(
                     activity_api,
                     "request_json_status",
@@ -540,6 +615,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                     await self._start_and_wait()
 
                 self.assertEqual(self.client.get_state()["status"], "error")
+
                 self.assertIsNone(
                     self.settings().get(token_store.ACCESS_TOKEN_SETTING, str)
                 )
@@ -560,16 +636,19 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                 },
             }
         )
+
         client = make_authorization(self.settings())
 
         state = client.get_state()
 
         self.assertTrue(state["retroAchievementsLinked"])
+
         self.assertFalse(state["retroAchievementsCredentialSync"])
 
     async def test_sync_replaces_credentials_and_honors_unlink(self) -> None:
         """Persist valid rotation and unlink responses without exposing secrets."""
         token = "saved-token"
+
         self.settings().update(
             {
                 token_store.ACCESS_TOKEN_SETTING: token,
@@ -583,7 +662,9 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                 },
             }
         )
+
         client = make_authorization(self.settings())
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -607,19 +688,28 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             request.call_args_list[0].args[0],
             "https://activity.o3h3.com/api/v1/me/retroachievements/credentials",
         )
+
         self.assertTrue(rotated["retroAchievementsCredentialSync"])
+
         self.assertTrue(rotated["retroAchievementsLinked"])
+
         self.assertNotIn("retroAchievements", rotated)
+
         self.assertTrue(unlinked["retroAchievementsCredentialSync"])
+
         self.assertFalse(unlinked["retroAchievementsLinked"])
+
         self.assertIsNone(client.retro_achievements_credentials())
+
         self.assertEqual(
             self.settings().get(token_store.ACCESS_TOKEN_SETTING, str), token
         )
+
         self.assertEqual(
             self.settings().get(token_store.ACCESS_TOKEN_EXPIRES_AT_SETTING, str),
             "2999-01-01T00:00:00+00:00",
         )
+
         self.assertIsNone(self.settings().get("activityRetroAchievements", dict))
 
     async def test_malformed_sync_response_preserves_saved_credentials(
@@ -639,7 +729,9 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                 },
             }
         )
+
         client = make_authorization(self.settings())
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -650,9 +742,13 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             state = await client.sync_retro_achievements_credentials()
 
         self.assertTrue(state["retroAchievementsCredentialSync"])
+
         self.assertTrue(state["retroAchievementsLinked"])
+
         credentials = client.retro_achievements_credentials()
+
         self.assertEqual(credentials.username, "OldPlayer")
+
         self.assertEqual(credentials.api_key, "old-secret")
 
     async def test_sync_skips_privileged_endpoint_without_permission(self) -> None:
@@ -665,12 +761,16 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                 ),
             }
         )
+
         client = make_authorization(self.settings())
+
         with patch.object(activity_api, "request_json_status") as request:
             state = await client.sync_retro_achievements_credentials()
 
         request.assert_not_called()
+
         self.assertEqual(state["status"], "signedIn")
+
         self.assertFalse(state["retroAchievementsCredentialSync"])
 
     async def test_sync_forbidden_revokes_permission_without_ending_activity_session(
@@ -678,6 +778,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
     ) -> None:
         """Clear protected credentials after a 403 but retain the Activity token."""
         token = "saved-token"
+
         self.settings().update(
             {
                 token_store.ACCESS_TOKEN_SETTING: token,
@@ -691,7 +792,9 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                 },
             }
         )
+
         client = make_authorization(self.settings())
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -700,16 +803,21 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             state = await client.sync_retro_achievements_credentials()
 
         self.assertEqual(state["status"], "signedIn")
+
         self.assertFalse(state["retroAchievementsCredentialSync"])
+
         self.assertFalse(state["retroAchievementsLinked"])
+
         self.assertFalse(
             self.settings().get(
                 token_store.ACTIVITY_RETRO_ACHIEVEMENTS_CREDENTIAL_SYNC_SETTING, bool
             )
         )
+
         self.assertEqual(
             self.settings().get(token_store.ACCESS_TOKEN_SETTING, str), token
         )
+
         self.assertIsNone(self.settings().get("activityRetroAchievements", dict))
 
     async def test_sync_401_ends_the_current_session(self) -> None:
@@ -723,7 +831,9 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                 token_store.ACTIVITY_RETRO_ACHIEVEMENTS_CREDENTIAL_SYNC_SETTING: True,
             }
         )
+
         client = make_authorization(self.settings())
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -732,6 +842,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             state = await client.sync_retro_achievements_credentials()
 
         self.assertEqual(state["status"], "signedOut")
+
         self.assertIsNone(self.settings().get(token_store.ACCESS_TOKEN_SETTING, str))
 
     async def test_concurrent_sync_calls_share_one_credential_request(self) -> None:
@@ -745,7 +856,9 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                 token_store.ACTIVITY_RETRO_ACHIEVEMENTS_CREDENTIAL_SYNC_SETTING: True,
             }
         )
+
         client = make_authorization(self.settings())
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -757,8 +870,11 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             )
 
         request.assert_called_once()
+
         self.assertEqual(first, second)
+
         self.assertTrue(first["retroAchievementsCredentialSync"])
+
         self.assertFalse(first["retroAchievementsLinked"])
 
     async def test_stale_sync_response_cannot_restore_credentials_after_sign_out(
@@ -767,6 +883,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
         """Ignore a late credential response after the session lifecycle advances."""
         request_started = threading.Event()
         release_response = threading.Event()
+
         self.settings().update(
             {
                 token_store.ACCESS_TOKEN_SETTING: "saved-token",
@@ -776,12 +893,15 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                 token_store.ACTIVITY_RETRO_ACHIEVEMENTS_CREDENTIAL_SYNC_SETTING: True,
             }
         )
+
         client = make_authorization(self.settings())
 
         def delayed_response(_: str, **__: object) -> HttpJsonResponse:
             """Hold the endpoint response until the credential has been removed."""
             request_started.set()
+
             _ = release_response.wait(timeout=5)
+
             return self._response(
                 200,
                 {
@@ -796,13 +916,19 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             activity_api, "request_json_status", side_effect=delayed_response
         ):
             refresh = asyncio.create_task(client.sync_retro_achievements_credentials())
+
             self.assertTrue(await asyncio.to_thread(request_started.wait, 5))
+
             await client.sign_out()
+
             release_response.set()
+
             state = await refresh
 
         self.assertEqual(state["status"], "signedOut")
+
         self.assertIsNone(client.retro_achievements_credentials())
+
         self.assertIsNone(self.settings().get("activityRetroAchievements", dict))
 
     async def test_stale_sync_response_cannot_restore_same_token_replacement(
@@ -813,6 +939,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
         release_response = threading.Event()
         token = "saved-token"
         expires_at = "2999-01-01T00:00:00+00:00"
+
         self.settings().update(
             {
                 token_store.ACCESS_TOKEN_SETTING: token,
@@ -820,12 +947,15 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                 token_store.ACTIVITY_RETRO_ACHIEVEMENTS_CREDENTIAL_SYNC_SETTING: True,
             }
         )
+
         client = make_authorization(self.settings())
 
         def delayed_response(_: str, **__: object) -> HttpJsonResponse:
             """Return credentials only after the equal-token session replacement."""
             request_started.set()
+
             _ = release_response.wait(timeout=5)
+
             return self._response(
                 200,
                 {
@@ -840,13 +970,19 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             activity_api, "request_json_status", side_effect=delayed_response
         ):
             refresh = asyncio.create_task(client.sync_retro_achievements_credentials())
+
             self.assertTrue(await asyncio.to_thread(request_started.wait, 5))
+
             await client._save_approved_token(ApprovedToken(token, expires_at, False))
+
             release_response.set()
+
             state = await refresh
 
         self.assertFalse(state["retroAchievementsCredentialSync"])
+
         self.assertFalse(state["retroAchievementsLinked"])
+
         self.assertIsNone(client.retro_achievements_credentials())
 
     async def test_sync_publishes_expiry_once_before_later_profile_reads(self) -> None:
@@ -864,22 +1000,32 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                 },
             }
         )
+
         client = make_authorization(self.settings())
+
         self.settings().update(
             {token_store.ACCESS_TOKEN_EXPIRES_AT_SETTING: "2000-01-01T00:00:00+00:00"}
         )
 
         with patch.object(activity_api, "request_json_status") as request:
             state = await client.sync_retro_achievements_credentials()
+
             await client.sync_retro_achievements_credentials()
+
             await client.get_user()
 
         request.assert_not_called()
+
         self.assertEqual(state["status"], "signedOut")
+
         self.assertFalse(state["retroAchievementsLinked"])
+
         self.assertFalse(state["retroAchievementsCredentialSync"])
+
         self.assertIsNone(client.access_token())
+
         self.assertIsNone(client.retro_achievements_credentials())
+
         self.assertEqual(
             [call.args[1]["status"] for call in decky.emit.call_args_list],
             ["signedOut"],
@@ -898,7 +1044,9 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                 token_store.ACTIVITY_RETRO_ACHIEVEMENTS_CREDENTIAL_SYNC_SETTING: True,
             }
         )
+
         client = make_authorization(self.settings())
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -914,17 +1062,25 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
         ) as request:
             async with client._lifecycle_lock:
                 shutdown = asyncio.create_task(client.shutdown())
+
                 refresh = asyncio.create_task(
                     client.sync_retro_achievements_credentials()
                 )
+
                 await asyncio.sleep(0)
+
                 await asyncio.sleep(0)
+
             await asyncio.gather(shutdown, refresh, return_exceptions=True)
+
             await client.sync_retro_achievements_credentials()
 
         request.assert_not_called()
+
         self.assertIsNone(client.retro_achievements_credentials())
+
         self.assertEqual(client.access_token(), "saved-token")
+
         decky.emit.assert_not_awaited()
 
     async def test_shutdown_cancels_and_drains_inflight_credential_refresh(
@@ -933,6 +1089,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
         """Wait for blocking HTTP work without applying its late credential response."""
         request_started = threading.Event()
         release_response = threading.Event()
+
         self.settings().update(
             {
                 token_store.ACCESS_TOKEN_SETTING: "saved-token",
@@ -946,11 +1103,14 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                 },
             }
         )
+
         client = make_authorization(self.settings())
 
         def delayed_response(_: str, **__: object) -> HttpJsonResponse:
             request_started.set()
+
             _ = release_response.wait(timeout=5)
+
             return self._response(
                 200,
                 {
@@ -966,28 +1126,38 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
         ):
             refresh = asyncio.create_task(client.sync_retro_achievements_credentials())
             shutdown = None
+
             try:
                 self.assertTrue(await asyncio.to_thread(request_started.wait, 5))
+
                 shutdown = asyncio.create_task(client.shutdown())
+
                 await asyncio.sleep(0)
+
                 self.assertFalse(shutdown.done())
             finally:
                 release_response.set()
+
                 if shutdown is not None:
                     await shutdown
+
                 await asyncio.gather(refresh, return_exceptions=True)
 
         with self.assertRaises(asyncio.CancelledError):
             await refresh
+
         self.assertEqual(
             client.retro_achievements_credentials(),
             RetroAchievementsCredentials("DeckPlayer", "ra-secret"),
         )
+
         self.assertEqual(client.access_token(), "saved-token")
+
         decky.emit.assert_not_awaited()
 
     async def test_start_rejects_malformed_required_grant_fields(self) -> None:
         """Reject grants missing required values or using invalid positive intervals."""
+
         invalid_grants = (
             {},
             dict(self.start_body, deviceCode=""),
@@ -998,6 +1168,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             dict(self.start_body, interval=False),
             dict(self.start_body, interval=-1),
         )
+
         for body in invalid_grants:
             with self.subTest(body=body):
                 with patch.object(
@@ -1008,6 +1179,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                     await self._start_and_wait()
 
                 self.assertEqual(self.client.get_state()["status"], "error")
+
                 self.assertIsNone(
                     self.settings().get(token_store.ACCESS_TOKEN_SETTING, str)
                 )
@@ -1026,14 +1198,19 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                 },
             }
         )
+
         client = make_authorization(self.settings())
 
         self.assertEqual(client.get_state()["status"], "signedOut")
+
         self.assertIsNone(client.access_token())
+
         self.assertIsNone(self.settings().get(token_store.ACCESS_TOKEN_SETTING, str))
+
         self.assertIsNone(
             self.settings().get(token_store.ACCESS_TOKEN_EXPIRES_AT_SETTING, str)
         )
+
         self.assertIsNone(self.settings().get("activityRetroAchievements", dict))
 
     async def test_sign_out_clears_retro_achievements_credentials_with_session(
@@ -1056,6 +1233,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
         await self.client.sign_out()
 
         self.assertIsNone(self.client.retro_achievements_credentials())
+
         self.assertIsNone(self.settings().get("activityRetroAchievements", dict))
 
     async def test_sign_out_removes_all_persisted_game_recognitions(self) -> None:
@@ -1077,7 +1255,9 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
         state = await self.client.sign_out()
 
         self.assertEqual(state["status"], "signedOut")
+
         self.assertIsNone(self.settings().get("gameRecognitions", dict))
+
         self.assertEqual(self.settings().get("unrelatedSetting", str), "preserved")
 
     async def test_authorization_snapshot_rechecks_a_token_that_expired_after_login(
@@ -1092,19 +1272,25 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                 ),
             }
         )
+
         client = make_authorization(self.settings())
+
         self.assertEqual(client.get_state()["status"], "signedIn")
+
         self.settings().update(
             {token_store.ACCESS_TOKEN_EXPIRES_AT_SETTING: "2000-01-01T00:00:00+00:00"}
         )
 
         with patch.object(activity_api, "request_json_status") as request:
             self.assertEqual(client.get_state()["status"], "signedOut")
+
         request.assert_not_called()
+
         self.assertIsNone(self.settings().get(token_store.ACCESS_TOKEN_SETTING, str))
 
     async def test_start_rate_limit_blocks_requests_until_retry_deadline(self) -> None:
         """Reject early starts locally and resume exactly at the retry deadline."""
+
         approved = {
             "status": "approved",
             "accessToken": "pat_" + "0" * 64,
@@ -1112,6 +1298,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             "expiresAt": "2998-10-27T00:00:00+00:00",
             "retroAchievementsCredentialSync": False,
         }
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -1122,21 +1309,29 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             ],
         ) as request:
             await self.client.start()
+
             first_task = self.client._task
+
             self.assertIsNotNone(first_task)
             await first_task
 
             await self.client.start()
+
             self.assertEqual(request.call_count, 1)
+
             self.assertEqual(self.client.get_state()["status"], "error")
 
             self.now = 20
+
             await self.client.start()
+
             task = self.client._task
+
             self.assertIsNotNone(task)
             await task
 
         start_url = "https://activity.o3h3.com/api/v1/auth/device"
+
         self.assertEqual(
             [call.args[0] for call in request.call_args_list].count(start_url), 2
         )
@@ -1144,6 +1339,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
     async def test_deadline_stops_without_polling_after_expiration(self) -> None:
         """Sleep only to the deadline and do not send a post-expiry token poll."""
         self.start_body["expiresIn"] = 12
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -1156,12 +1352,15 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             await self._start_and_wait()
 
         self.assertEqual(self.sleeps, [5, 5, 2])
+
         self.assertEqual(request.call_count, 3)
+
         self.assertEqual(self.client.get_state()["status"], "expired")
 
     async def test_late_approval_expires_without_persisting_or_restarting(self) -> None:
         """Discard a token response received at the grant deadline."""
         self.start_body["expiresIn"] = 6
+
         approved = {
             "status": "approved",
             "accessToken": "pat_" + "0" * 64,
@@ -1174,7 +1373,9 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             """Advance the deterministic clock while returning the late approval."""
             if url.endswith(device_endpoint.DEVICE_START_PATH):
                 return self._response(201, self.start_body)
+
             self.now += 1
+
             return self._response(200, approved)
 
         with patch.object(
@@ -1185,9 +1386,13 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             await self._start_and_wait()
 
         self.assertEqual(self.sleeps, [5])
+
         self.assertEqual(request.call_count, 2)
+
         self.assertEqual(self.client.get_state()["status"], "expired")
+
         self.assertIsNone(self.settings().get(token_store.ACCESS_TOKEN_SETTING, str))
+
         self.assertIsNone(
             self.settings().get(token_store.ACCESS_TOKEN_EXPIRES_AT_SETTING, str)
         )
@@ -1195,6 +1400,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
     async def test_missing_grant_restarts_with_a_fresh_code(self) -> None:
         """Restart authorization after a missing device grant."""
         second_start = dict(self.start_body, userCode="LMNP-QRST")
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -1208,11 +1414,15 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             await self._start_and_wait()
 
         start_url = "https://activity.o3h3.com/api/v1/auth/device"
+
         self.assertEqual(
             [call.args[0] for call in request.call_args_list].count(start_url), 2
         )
+
         self.assertEqual(self.client.get_state()["status"], "denied")
+
         statuses = [call.args[1]["status"] for call in decky.emit.call_args_list]
+
         self.assertEqual(
             statuses,
             ["starting", "pending", "starting", "pending", "denied"],
@@ -1220,6 +1430,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
 
     async def test_poll_rejects_malformed_or_unknown_statuses(self) -> None:
         """End authorization on responses without a recognized poll status."""
+
         malformed_bodies = (
             None,
             {},
@@ -1227,6 +1438,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             {"status": []},
             {"status": "unexpected"},
         )
+
         for body in malformed_bodies:
             with self.subTest(body=body):
                 with patch.object(
@@ -1250,13 +1462,17 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
 
         with patch.object(self.client, "_run", side_effect=wait_forever):
             await asyncio.gather(self.client.start(), self.client.start())
+
             task = self.client._task
+
             self.assertIsNotNone(task)
+
             self.assertFalse(task.done())
 
             await self.client.cancel()
 
         self.assertIsNone(self.client._task)
+
         with self.assertRaises(asyncio.CancelledError):
             await task
 
@@ -1267,7 +1483,9 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
 
         def request_json_status(_: str, **__: object) -> HttpJsonResponse:
             request_started.set()
+
             release_request.wait(timeout=5)
+
             return self._response(201, self.start_body)
 
         with patch.object(
@@ -1276,10 +1494,15 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             side_effect=request_json_status,
         ):
             await self.client.start()
+
             self.assertTrue(await asyncio.to_thread(request_started.wait, 5))
+
             cancel_task = asyncio.create_task(self.client.cancel())
+
             await asyncio.sleep(0)
+
             self.assertFalse(cancel_task.done())
+
             release_request.set()
             await cancel_task
 
@@ -1288,6 +1511,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
     async def test_get_user_returns_optional_steam_id(self) -> None:
         """Expose a non-empty SteamID64 from the current-user response."""
         token = "saved-token"
+
         self.settings().update(
             {
                 token_store.ACCESS_TOKEN_SETTING: token,
@@ -1296,6 +1520,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                 ),
             }
         )
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -1328,6 +1553,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
     ) -> None:
         """Normalize optional fields while requiring a valid nickname."""
         token = "saved-token"
+
         self.settings().update(
             {
                 token_store.ACCESS_TOKEN_SETTING: token,
@@ -1336,6 +1562,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                 ),
             }
         )
+
         for body, expected in (
             (
                 {"nickname": "Player"},
@@ -1361,6 +1588,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
     async def test_get_user_401_cancels_active_task_and_ends_session(self) -> None:
         """Clear a rejected token, cancel polling, and publish signed-out last."""
         token = "pat_" + "1" * 64
+
         self.settings().update(
             {
                 token_store.ACCESS_TOKEN_SETTING: token,
@@ -1380,6 +1608,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
 
         task = asyncio.create_task(wait_forever())
         self.client._task = task
+
         with patch.object(
             activity_api,
             "request_json_status",
@@ -1388,13 +1617,18 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             self.assertIsNone(await self.client.get_user())
 
         self.assertIsNone(self.client._task)
+
         with self.assertRaises(asyncio.CancelledError):
             await task
+
         self.assertIsNone(self.settings().get(token_store.ACCESS_TOKEN_SETTING, str))
+
         self.assertIsNone(
             self.settings().get(token_store.ACCESS_TOKEN_EXPIRES_AT_SETTING, str)
         )
+
         self.assertIsNone(self.settings().get("activityRetroAchievements", dict))
+
         expected_state = {
             "accessTokensUrl": "",
             "codeExpiresAt": 0,
@@ -1406,6 +1640,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             "verificationUri": "",
             "verificationUriComplete": "",
         }
+
         self.assertEqual(
             {
                 key: value
@@ -1414,6 +1649,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             },
             expected_state,
         )
+
         self.assertEqual(
             {
                 key: value
@@ -1422,6 +1658,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             },
             expected_state,
         )
+
         request.assert_called_once_with(
             "https://activity.o3h3.com/api/v1/me",
             method="GET",
@@ -1433,6 +1670,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
         """Protect a replacement session without an authorization-generation change."""
         token_a = "pat_" + "a" * 64
         token_b = "pat_" + "b" * 64
+
         self.settings().update(
             {
                 token_store.ACCESS_TOKEN_SETTING: token_a,
@@ -1459,6 +1697,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                     },
                 }
             )
+
             return self._response(401, {"error": "unauthorized"})
 
         with patch.object(
@@ -1472,19 +1711,25 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             self.settings().get(token_store.ACCESS_TOKEN_SETTING, str),
             token_b,
         )
+
         self.assertEqual(
             self.settings().get("activityRetroAchievements", dict),
             {"userName": "AccountB", "apiKey": "account-b-secret"},
         )
+
         credentials = self.client.retro_achievements_credentials()
+
         self.assertEqual(credentials.username, "AccountB")
+
         self.assertEqual(credentials.api_key, "account-b-secret")
+
         decky.emit.assert_not_called()
 
     async def test_stale_user_success_cannot_return_old_account(self) -> None:
         """Ignore old account data after token replacement."""
         token_a = "pat_" + "a" * 64
         token_b = "pat_" + "b" * 64
+
         self.settings().update(
             {
                 token_store.ACCESS_TOKEN_SETTING: token_a,
@@ -1503,6 +1748,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                     ),
                 }
             )
+
             return self._response(
                 200,
                 {"nickname": "Account A", "avatarUrl": None},
@@ -1533,6 +1779,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
         """Leave a replacement session untouched after an older token is rejected."""
         token_a = "pat_" + "a" * 64
         token_b = "pat_" + "b" * 64
+
         self.settings().update({token_store.ACCESS_TOKEN_SETTING: token_b})
 
         await self.client.end_session(token_a)
@@ -1541,6 +1788,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             self.settings().get(token_store.ACCESS_TOKEN_SETTING, str),
             token_b,
         )
+
         decky.emit.assert_not_called()
 
     async def test_end_session_clears_the_saved_token_and_publishes_signed_out(
@@ -1548,6 +1796,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
     ) -> None:
         """Clear a rejected current token and publish the terminal signed-out state."""
         token = "pat_" + "a" * 64
+
         self.settings().update(
             {
                 token_store.ACCESS_TOKEN_SETTING: token,
@@ -1560,7 +1809,9 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
         await self.client.end_session(token)
 
         self.assertIsNone(self.settings().get(token_store.ACCESS_TOKEN_SETTING, str))
+
         self.assertIsNone(
             self.settings().get(token_store.ACCESS_TOKEN_EXPIRES_AT_SETTING, str)
         )
+
         self.assertEqual(decky.emit.call_args_list[-1].args[1]["status"], "signedOut")

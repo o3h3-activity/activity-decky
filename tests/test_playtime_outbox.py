@@ -33,6 +33,7 @@ class SQLitePlaytimeOutboxTests(BackendTestCase):
     def setUp(self) -> None:
         """Create an isolated durable outbox path."""
         super().setUp()
+
         self.outbox_path = self.path / "playtime.sqlite3"
 
     @staticmethod
@@ -50,92 +51,131 @@ class SQLitePlaytimeOutboxTests(BackendTestCase):
     def test_duplicate_history_survives_restart(self) -> None:
         """Retain acknowledged interval history across process restarts."""
         outbox = SQLitePlaytimeOutbox(self.outbox_path)
+
         for index in range(257):
             started_at = index * 1_000
+
             self.assertTrue(
                 outbox.enqueue(STEAM_ID, 42, started_at, started_at + 1_000)
             )
+
             bound = outbox.bind(
                 STEAM_ID, 42, self._request(started_at, started_at + 1_000)
             )
+
             claimed = outbox.claim(STEAM_ID, 42, bound.request)
+
             self.assertIsInstance(claimed, PlaytimeBatch)
+
             outbox.acknowledge(claimed.id)
 
         recreated = SQLitePlaytimeOutbox(self.outbox_path)
+
         self.assertFalse(recreated.enqueue(STEAM_ID, 42, 0, 1_000))
+
         self.assertEqual(recreated.pending(STEAM_ID), [])
 
     def test_app_id_is_part_of_interval_identity(self) -> None:
         """Treat application identifiers as part of interval identity."""
         outbox = SQLitePlaytimeOutbox(self.outbox_path)
+
         self.assertTrue(outbox.enqueue(STEAM_ID, 42, 0, 1_000))
+
         self.assertTrue(outbox.enqueue(STEAM_ID, 43, 0, 1_000))
+
         first = outbox.bind(STEAM_ID, 42, self._request(0, 1_000))
         second = outbox.bind(STEAM_ID, 43, self._request(0, 1_000))
         first_batch = outbox.claim(STEAM_ID, 42, first.request)
         second_batch = outbox.claim(STEAM_ID, 43, second.request)
+
         self.assertIsInstance(first_batch, PlaytimeBatch)
+
         self.assertIsInstance(second_batch, PlaytimeBatch)
+
         self.assertNotEqual(first_batch.id, second_batch.id)
 
     def test_carry_is_scoped_to_account_and_release(self) -> None:
         """Scope residual sub-second carry by account and release."""
         outbox = SQLitePlaytimeOutbox(self.outbox_path)
+
         for steam_id, app_id, revision_id in (
             (STEAM_ID, 42, REVISION_ID),
             ("account-b", 42, REVISION_ID),
             (STEAM_ID, 43, "d0b1c2d3-1234-4abc-8def-0123456789ab"),
         ):
             self.assertTrue(outbox.enqueue(steam_id, app_id, 0, 600))
+
             self.assertEqual(
                 outbox.bind(steam_id, app_id, self._request(0, 600, revision_id)).state,
                 "completed",
             )
 
         self.assertTrue(outbox.enqueue(STEAM_ID, 42, 1_000, 1_600))
+
         bound = outbox.bind(STEAM_ID, 42, self._request(1_000, 1_600))
         batch = outbox.claim(STEAM_ID, 42, bound.request)
+
         self.assertIsInstance(batch, PlaytimeBatch)
+
         self.assertEqual(batch.sessions[0]["seconds"], 1)
 
     def test_inflight_batch_is_not_returned_as_pending_after_restart(self) -> None:
         """Keep an in-flight batch out of pending work after restart."""
         outbox = SQLitePlaytimeOutbox(self.outbox_path)
+
         self.assertTrue(outbox.enqueue(STEAM_ID, 42, 0, 1_000))
+
         bound = outbox.bind(STEAM_ID, 42, self._request(0, 1_000))
+
         self.assertIsInstance(outbox.claim(STEAM_ID, 42, bound.request), PlaytimeBatch)
 
         recreated = SQLitePlaytimeOutbox(self.outbox_path)
+
         self.assertEqual(recreated.pending(STEAM_ID), [])
+
         self.assertEqual(recreated.claim(STEAM_ID, 42, bound.request), "in_flight")
 
     def test_batches_are_bounded_and_accepted_prefix_is_not_recreated(self) -> None:
         """Avoid recreating an accepted prefix when batches split."""
         day = 24 * 60 * 60 * 1_000
         outbox = SQLitePlaytimeOutbox(self.outbox_path)
+
         self.assertTrue(outbox.enqueue(STEAM_ID, 42, 0, 1_001 * day))
+
         bound = outbox.bind(STEAM_ID, 42, self._request(0, 1_001 * day))
         first = outbox.claim(STEAM_ID, 42, bound.request)
+
         self.assertIsInstance(first, PlaytimeBatch)
+
         self.assertEqual(len(first.sessions), 1000)
+
         self.assertFalse(outbox.acknowledge(first.id))
 
         recreated = SQLitePlaytimeOutbox(self.outbox_path)
         second = recreated.claim(STEAM_ID, 42, bound.request)
+
         self.assertIsInstance(second, PlaytimeBatch)
+
         self.assertEqual(len(second.sessions), 1)
+
         recreated.release(second.id)
+
         retry = recreated.claim(STEAM_ID, 42, bound.request)
+
         self.assertIsInstance(retry, PlaytimeBatch)
+
         self.assertEqual(retry.sessions, second.sessions)
+
         self.assertTrue(recreated.acknowledge(retry.id))
+
         self.assertTrue(recreated.acknowledge(retry.id))
 
     def test_failed_bind_rolls_back_interval_and_carry(self) -> None:
         """Roll back interval and carry changes after a bind failure."""
         outbox = SQLitePlaytimeOutbox(self.outbox_path)
+
         self.assertTrue(outbox.enqueue(STEAM_ID, 42, 0, 1_600))
+
         with closing(sqlite3.connect(self.outbox_path, autocommit=True)) as connection:
             connection.execute(
                 """
@@ -154,23 +194,32 @@ class SQLitePlaytimeOutboxTests(BackendTestCase):
             connection.execute("DROP TRIGGER reject_batch_session")
 
         recreated = SQLitePlaytimeOutbox(self.outbox_path)
+
         self.assertTrue(recreated.enqueue(STEAM_ID, 42, 2_000, 2_400))
+
         self.assertEqual(
             recreated.bind(STEAM_ID, 42, self._request(2_000, 2_400)).state,
             "completed",
         )
+
         failed_interval = recreated.bind(STEAM_ID, 42, self._request(0, 1_600))
         batch = recreated.claim(STEAM_ID, 42, failed_interval.request)
+
         self.assertIsInstance(batch, PlaytimeBatch)
+
         self.assertEqual(batch.sessions[0]["seconds"], 2)
 
     def test_failed_acknowledgement_leaves_batch_in_flight_after_restart(self) -> None:
         """Leave an unacknowledged batch in flight after restart."""
         outbox = SQLitePlaytimeOutbox(self.outbox_path)
+
         self.assertTrue(outbox.enqueue(STEAM_ID, 42, 0, 1_000))
+
         bound = outbox.bind(STEAM_ID, 42, self._request(0, 1_000))
         batch = outbox.claim(STEAM_ID, 42, bound.request)
+
         self.assertIsInstance(batch, PlaytimeBatch)
+
         with closing(sqlite3.connect(self.outbox_path, autocommit=True)) as connection:
             connection.execute(
                 """
@@ -186,16 +235,21 @@ class SQLitePlaytimeOutboxTests(BackendTestCase):
             outbox.acknowledge(batch.id)
 
         recreated = SQLitePlaytimeOutbox(self.outbox_path)
+
         self.assertEqual(recreated.claim(STEAM_ID, 42, bound.request), "in_flight")
 
     def test_corrupt_outbox_fails_closed(self) -> None:
         """Reject reads from a corrupt durable outbox."""
         outbox = SQLitePlaytimeOutbox(self.outbox_path)
+
         self.assertTrue(outbox.enqueue(STEAM_ID, 42, 0, 1_000))
+
         for suffix in ("", "-wal", "-shm"):
             path = self.outbox_path.with_name(self.outbox_path.name + suffix)
+
             if suffix:
                 path.unlink(missing_ok=True)
+
         self.outbox_path.write_bytes(b"not a sqlite database")
 
         with self.assertRaises(PlaytimeStorageError):
@@ -216,13 +270,16 @@ class SQLitePlaytimeOutboxTests(BackendTestCase):
             outbox.enqueue(STEAM_ID, 42, 0, 1_000)
 
         self.assertFalse(self.outbox_path.exists())
+
         self.assertEqual(
             list(self.path.glob(f".{self.outbox_path.name}.*.tmp")),
             [],
         )
+
         self.assertTrue(outbox.enqueue(STEAM_ID, 42, 0, 1_000))
 
         recreated = SQLitePlaytimeOutbox(self.outbox_path)
+
         self.assertEqual(
             recreated.pending(STEAM_ID),
             [{"appId": 42, "startedAt": 0, "endedAt": 1_000}],
@@ -231,14 +288,20 @@ class SQLitePlaytimeOutboxTests(BackendTestCase):
     def test_rollback_mode_outbox_remains_readable_during_another_read(self) -> None:
         """Read an existing outbox without trying to upgrade its journal mode."""
         outbox = SQLitePlaytimeOutbox(self.outbox_path)
+
         self.assertTrue(outbox.enqueue(STEAM_ID, 42, 0, 1_000))
 
         with closing(sqlite3.connect(self.outbox_path)) as reader:
             reader.execute("PRAGMA journal_mode = DELETE").close()
+
             reader.execute("BEGIN").close()
+
             count = reader.execute("SELECT count(*) FROM intervals").fetchone()
+
             self.assertEqual(count, (1,))
+
             reopened = SQLitePlaytimeOutbox(self.outbox_path)
+
             self.assertEqual(
                 reopened.pending(STEAM_ID),
                 [{"appId": 42, "startedAt": 0, "endedAt": 1_000}],
@@ -257,13 +320,17 @@ class SQLitePlaytimeOutboxTests(BackendTestCase):
             database: playtime_database.PlaytimeDatabase,
         ) -> bool:
             exists = original_path_exists(database)
+
             checked_for_existing.wait()
+
             return exists
 
         def synchronized_link(source: str, destination: str) -> None:
             ready_to_publish.wait()
+
             try:
                 original_link(source, destination)
+
                 published.set()
             finally:
                 ready_to_open.wait()
@@ -290,17 +357,25 @@ class SQLitePlaytimeOutboxTests(BackendTestCase):
             ThreadPoolExecutor(max_workers=2) as executor,
         ):
             inserts = [executor.submit(enqueue, start) for start in (0, 1_000)]
+
             self.assertTrue(published.wait(timeout=5))
+
             with closing(sqlite3.connect(self.outbox_path)) as reader:
                 # A reader can start as soon as the final path becomes visible.
                 reader.execute("BEGIN").close()
+
                 count = reader.execute("SELECT count(*) FROM intervals").fetchone()
+
                 self.assertEqual(count, (0,))
+
                 ready_to_open.wait()
+
                 inserted = [insert.result() for insert in inserts]
 
         self.assertEqual(inserted, [True, True])
+
         recreated = SQLitePlaytimeOutbox(self.outbox_path)
+
         self.assertEqual(
             sorted(interval["startedAt"] for interval in recreated.pending(STEAM_ID)),
             [0, 1_000],
@@ -310,19 +385,24 @@ class SQLitePlaytimeOutboxTests(BackendTestCase):
         """Prevent two durable outbox handles from claiming one batch."""
         first_outbox = SQLitePlaytimeOutbox(self.outbox_path)
         second_outbox = SQLitePlaytimeOutbox(self.outbox_path)
+
         self.assertTrue(first_outbox.enqueue(STEAM_ID, 42, 0, 1_000))
+
         bound = first_outbox.bind(STEAM_ID, 42, self._request(0, 1_000))
         barrier = Barrier(2)
 
         def claim(outbox: SQLitePlaytimeOutbox) -> PlaytimeBatch | str:
             barrier.wait()
+
             return outbox.claim(STEAM_ID, 42, bound.request)
 
         with ThreadPoolExecutor(max_workers=2) as executor:
             claims = list(executor.map(claim, (first_outbox, second_outbox)))
 
         claimed = [result for result in claims if isinstance(result, PlaytimeBatch)]
+
         self.assertEqual(len(claimed), 1)
+
         self.assertEqual(
             [result for result in claims if not isinstance(result, PlaytimeBatch)],
             ["in_flight"],
@@ -331,7 +411,9 @@ class SQLitePlaytimeOutboxTests(BackendTestCase):
     def test_unlinked_outbox_fails_closed_during_its_lifetime(self) -> None:
         """Reject access after the live outbox database is unlinked."""
         outbox = SQLitePlaytimeOutbox(self.outbox_path)
+
         self.assertTrue(outbox.enqueue(STEAM_ID, 42, 0, 1_000))
+
         self.outbox_path.unlink()
 
         with self.assertRaises(PlaytimeStorageError):
@@ -340,5 +422,6 @@ class SQLitePlaytimeOutboxTests(BackendTestCase):
     def test_existing_empty_outbox_fails_closed(self) -> None:
         """Reject an existing empty outbox database."""
         self.outbox_path.touch()
+
         with self.assertRaises(PlaytimeStorageError):
             SQLitePlaytimeOutbox(self.outbox_path).pending(STEAM_ID)

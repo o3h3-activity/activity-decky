@@ -33,10 +33,12 @@ MESSAGE_START_FAILED = "Could not start sign-in (HTTP {status})."
 MESSAGE_INVALID_RESPONSE = "The Activity API returned an unexpected response."
 MESSAGE_POLL_REJECTED = "The Activity API rejected the sign-in request."
 MESSAGE_POLL_UNEXPECTED = "Unexpected response from the Activity API (HTTP {status})."
+
 MESSAGE_TOKEN_LIMIT = (
     "Your Activity account has too many access tokens. Revoke one "  # noqa: S105
     "at {url}; this code keeps waiting until it expires."
 )
+
 MESSAGE_SESSION_ENDED = "Your Activity sign-in expired or was revoked. Sign in again."
 
 ACCESS_TOKENS_PAGE_PATH = "/settings/access-tokens"
@@ -45,6 +47,7 @@ ACCESS_TOKENS_PAGE_PATH = "/settings/access-tokens"
 def _access_tokens_url(verification_uri: str) -> str:
     """Build the Activity access-token page URL on the verification host."""
     parsed = urlsplit(verification_uri)
+
     return urlunsplit((parsed.scheme, parsed.netloc, ACCESS_TOKENS_PAGE_PATH, "", ""))
 
 
@@ -152,13 +155,16 @@ class DeviceAuthorizationClient:
         """Store and broadcast only changes to the frontend-visible snapshot."""
         if state == self._state:
             return
+
         self._state = state
+
         await self._emitter(state.copy())
 
     def get_state(self) -> DeviceAuthorizationState:
         """Return current authorization, rechecking a signed-in credential."""
         if self._state["status"] == "signedIn":
             self._state = self._idle_state(self._state["message"])
+
         return self._state.copy()
 
     async def sync_retro_achievements_credentials(self) -> DeviceAuthorizationState:
@@ -166,13 +172,17 @@ class DeviceAuthorizationClient:
         async with self._lifecycle_lock:
             if self._shutting_down:
                 return self._state.copy()
+
             task = self._credential_sync_task
+
             if task is None or task.done():
                 task = asyncio.create_task(
                     self._refresh_retro_achievements_credentials(),
                     name="activity.auth.refresh",
                 )
+
                 self._credential_sync_task = task
+
         return await asyncio.shield(task)
 
     async def _refresh_retro_achievements_credentials(
@@ -181,51 +191,67 @@ class DeviceAuthorizationClient:
         """Fetch permitted credentials and apply them if the token is still current."""
         async with self._lifecycle_lock:
             token = self.access_token()
+
             if token is None and self._state["status"] == "signedIn":
                 await self._set_state(self._idle_state(""))
+
             generation = self._authorization_generation
+
             permitted = (
                 token is not None
                 and self._token_store.retro_achievements_credential_sync_permitted()
             )
+
         if not token or not permitted:
             return self.get_state()
 
         result = await self._endpoint.sync_retro_achievements_credentials(token)
+
         async with self._lifecycle_lock:
             if (
                 generation != self._authorization_generation
                 or not self._token_store.matches(token)
             ):
                 return self.get_state()
+
             if result.kind == "loaded":
                 if self._token_store.update_retro_achievements_credentials(
                     token, True, result.retro_achievements
                 ):
                     await self._set_state(self._idle_state(""))
+
                 return self.get_state()
+
             if result.kind == "rejected":
                 await self._end_session_locked()
+
                 return self.get_state()
+
             if result.kind == "forbidden":
                 if self._token_store.update_retro_achievements_credentials(
                     token, False, None
                 ):
                     await self._set_state(self._idle_state(""))
+
                 return self.get_state()
+
         self._logger.error(
             "Could not refresh RetroAchievements credentials (status=%s)",
             result.http_status,
         )
+
         return self.get_state()
 
     async def _cancel_task(self) -> None:
         """Cancel and drain polling without changing visible state."""
         task = self._task
         self._task = None
+
         if task is None or task.done():
             return
+
         _ = task.cancel()
+
         try:
             await task
         except asyncio.CancelledError:
@@ -239,30 +265,44 @@ class DeviceAuthorizationClient:
         """Begin a new device authorization, replacing any active grant."""
         async with self._lifecycle_lock:
             self._authorization_generation += 1
+
             await self._cancel_task()
+
             if self._clock() < self._start_retry_deadline:
                 await self._error(MESSAGE_START_RATE_LIMITED)
+
                 return self.get_state()
+
             await self._set_state(self._blank_state("starting"))
+
             self._task = asyncio.create_task(self._run(), name="activity.auth.poll")
+
             return self.get_state()
 
     async def cancel(self) -> DeviceAuthorizationState:
         """Stop polling and return to the persisted authorization state."""
         async with self._lifecycle_lock:
             self._authorization_generation += 1
+
             await self._cancel_task()
+
             await self._set_state(self._idle_state(""))
+
             return self.get_state()
 
     async def sign_out(self) -> DeviceAuthorizationState:
         """Remove the persisted Activity access token."""
         async with self._lifecycle_lock:
             self._authorization_generation += 1
+
             await self._cancel_task()
+
             self._token_store.clear()
+
             self._logger.info("Activity access token removed")
+
             await self._set_state(self._idle_state(""))
+
             return self.get_state()
 
     async def end_session(self, token: str) -> None:
@@ -270,14 +310,19 @@ class DeviceAuthorizationClient:
         async with self._lifecycle_lock:
             if not self._token_store.matches(token):
                 return
+
             await self._end_session_locked()
 
     async def _end_session_locked(self) -> None:
         """Clear the current token and publish its rejected-session state."""
         self._authorization_generation += 1
+
         await self._cancel_task()
+
         self._token_store.clear()
+
         self._logger.info("Activity access token rejected; removed")
+
         await self._set_state(self._blank_state("signedOut", MESSAGE_SESSION_ENDED))
 
     async def shutdown(self) -> None:
@@ -287,11 +332,15 @@ class DeviceAuthorizationClient:
             self._authorization_generation += 1
             task = self._credential_sync_task
             self._credential_sync_task = None
+
             if task is not None:
                 _ = task.cancel()
+
             await self._cancel_task()
+
         if task is None:
             return
+
         try:
             await task
         except asyncio.CancelledError:
@@ -307,31 +356,45 @@ class DeviceAuthorizationClient:
         """Start and poll device grants until one reaches a terminal state."""
         while True:
             started = await self._request_start()
+
             if started is None:
                 return
+
             self._logger.info(
                 "Device authorization started; userCode=%s", started.user_code
             )
+
             if not await self._poll(started):
                 return
+
             await self._set_state(self._blank_state("starting"))
 
     async def _request_start(self) -> DeviceGrant | None:
         """Request a fresh device authorization grant."""
         result = await self._endpoint.start()
+
         if result.kind == "started":
             return result.grant
+
         if result.kind == "unreachable":
             await self._error(MESSAGE_UNREACHABLE)
+
             return None
+
         if result.kind == "rate_limited":
             self._start_retry_deadline = self._clock() + result.retry_after_seconds
+
             await self._error(MESSAGE_START_RATE_LIMITED)
+
             return None
+
         if result.kind == "failed":
             await self._error(MESSAGE_START_FAILED.format(status=result.http_status))
+
             return None
+
         await self._error(MESSAGE_INVALID_RESPONSE)
+
         return None
 
     async def _poll(self, started: DeviceGrant) -> bool:
@@ -339,18 +402,25 @@ class DeviceAuthorizationClient:
         deadline = self._clock() + started.expires_in
         code_expires_at = round((self._wall_clock() + started.expires_in) * 1000)
         cadence = PollingCadence(started.interval)
+
         while await self._wait_for_next_poll(
             started, deadline, code_expires_at, cadence
         ):
             result = await self._endpoint.poll(started.device_code)
+
             if self._clock() >= deadline:
                 break
+
             decision = await self._process_poll_response(started, result, cadence)
+
             if decision == "restart":
                 return True
+
             if decision == "stop":
                 return False
+
         await self._set_state(self._blank_state("expired"))
+
         return False
 
     async def _wait_for_next_poll(
@@ -362,13 +432,18 @@ class DeviceAuthorizationClient:
     ) -> bool:
         """Publish and wait for the next poll unless the grant has expired."""
         remaining = deadline - self._clock()
+
         if remaining <= 0:
             return False
+
         delay = cadence.next_delay(remaining)
+
         await self._set_state(
             self._pending_state(started, cadence.message, code_expires_at)
         )
+
         await self._sleep(delay)
+
         return self._clock() < deadline
 
     async def _process_poll_response(
@@ -380,41 +455,62 @@ class DeviceAuthorizationClient:
         """Apply one semantic device-token outcome to the active grant."""
         if result.kind in {"unreachable", "transient_failure"}:
             cadence.increase_failure_backoff()
+
             return "continue"
+
         cadence.reset_failure_backoff()
+
         if result.kind == "pending":
             return "continue"
+
         if result.kind == "slow_down":
             cadence.slow_down()
+
             return "continue"
+
         if result.kind == "restart":
             self._logger.info("Device authorization grant is gone; starting a new one")
+
             return "restart"
+
         if result.kind == "token_limit":
             cadence.message = MESSAGE_TOKEN_LIMIT.format(
                 url=_access_tokens_url(started.verification_uri)
             )
+
             return "continue"
+
         if result.kind == "rate_limited":
             cadence.rate_limit(result.retry_after_seconds)
+
             return "continue"
+
         await self._finish_poll(result)
+
         return "stop"
 
     async def _finish_poll(self, result: DevicePollResult) -> None:
         """Publish a terminal grant outcome or persist its approved credential."""
         if result.kind == "approved":
             await self._save_approved_token(result.approved_token)
+
             return
+
         if result.kind == "denied" or result.kind == "expired":
             await self._set_state(self._blank_state(result.kind))
+
             return
+
         if result.kind == "rejected":
             await self._error(MESSAGE_POLL_REJECTED)
+
             return
+
         if result.kind == "unexpected":
             await self._error(MESSAGE_POLL_UNEXPECTED.format(status=result.http_status))
+
             return
+
         await self._error(MESSAGE_INVALID_RESPONSE)
 
     async def _save_approved_token(self, approved_token: ApprovedToken) -> None:
@@ -426,10 +522,13 @@ class DeviceAuthorizationClient:
                 approved_token.retro_achievements_credential_sync,
                 approved_token.retro_achievements,
             )
+
             self._authorization_generation += 1
+
         self._logger.info(
             "Activity access token saved; expiresAt=%s", approved_token.expires_at
         )
+
         await self._set_state(self._idle_state(""))
 
     async def get_user(self) -> ActivityUser | None:
@@ -437,23 +536,32 @@ class DeviceAuthorizationClient:
         async with self._lifecycle_lock:
             token = self.access_token()
             generation = self._authorization_generation
+
             if token is None and self._state["status"] == "signedIn":
                 await self._set_state(self._idle_state(""))
+
         if not token:
             return None
+
         result = await self._endpoint.get_user(token)
+
         async with self._lifecycle_lock:
             if (
                 generation != self._authorization_generation
                 or not self._token_store.matches(token)
             ):
                 return None
+
             if result.kind == "loaded":
                 return result.user
+
             if result.kind == "rejected":
                 await self._end_session_locked()
+
                 return None
+
         self._logger.error(
             "Could not load Activity user (status=%s)", result.http_status
         )
+
         return None

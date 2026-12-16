@@ -20,21 +20,29 @@ class SettingsStoreTests(BackendTestCase):
     def test_update_merges_removes_and_enforces_file_mode(self) -> None:
         """Persist merged settings with secure permissions."""
         settings = self.settings()
+
         settings.update({"a": 1, "b": "x"})
+
         settings.update({"a": None})
 
         self.assertIsNone(settings.get("a", int))
+
         self.assertEqual(settings.get("b", str), "x")
+
         self.assertIsNone(settings.get("b", bool))
+
         self.assertEqual(stat.S_IMODE(settings.path.stat().st_mode), 0o600)
 
     def test_update_replaces_invalid_json_root(self) -> None:
         """Discard a non-object JSON root before persisting a new setting."""
         settings = self.settings()
+
         settings.path.parent.mkdir(parents=True)
+
         settings.path.write_text("[1]", encoding="utf-8")
 
         self.assertIsNone(settings.get("missing", str))
+
         settings.update({"k": True})
 
         self.assertEqual(
@@ -64,6 +72,7 @@ class HttpClientTests(unittest.TestCase):
                 headers = (
                     {"Retry-After": retry_after} if retry_after is not None else None
                 )
+
                 error = HTTPError(
                     "https://example.test",
                     429,
@@ -71,8 +80,10 @@ class HttpClientTests(unittest.TestCase):
                     headers,
                     BytesIO(b'{"error":"rate_limited"}'),
                 )
+
                 with patch.object(http_client, "urlopen", side_effect=error):
                     result = http_client.request_json_status("https://example.test")
+
                 error.close()
 
                 self.assertEqual(
@@ -82,6 +93,7 @@ class HttpClientTests(unittest.TestCase):
 
     def test_http_error_log_explains_failure_without_query_secrets(self) -> None:
         """Log method, route, status, server request id, and body; never the query."""
+
         error = HTTPError(
             "https://example.test/api/v1/comments?y=secret-key",
             404,
@@ -89,7 +101,9 @@ class HttpClientTests(unittest.TestCase):
             Message(),
             BytesIO(b'{"code":"NOT_FOUND","message":"route not found"}'),
         )
+
         error.headers["x-request-id"] = "req-123"
+
         with (
             patch.object(http_client, "urlopen", side_effect=error),
             self.assertLogs(decky.logger, level="WARNING") as logs,
@@ -97,20 +111,27 @@ class HttpClientTests(unittest.TestCase):
             http_client.request_json_status(
                 "https://example.test/api/v1/comments?y=secret-key", method="POST"
             )
+
         error.close()
 
         [line] = logs.output
+
         self.assertIn("POST example.test/api/v1/comments -> HTTP 404", line)
+
         self.assertIn("req-123", line)
+
         self.assertIn('"message":"route not found"', line)
+
         self.assertNotIn("secret-key", line)
 
     def test_credential_responses_never_leak_into_diagnostics(self) -> None:
         """Redact both error envelopes and malformed successful credential bodies."""
+
         secrets = (
             b'{"apiKey":"private-ra-key","userName":"private-user",'
             b'"accessToken":"private-token"}'
         )
+
         for path in (
             "/api/v1/auth/device/token",
             "/api/v1/me/retroachievements/credentials",
@@ -118,12 +139,14 @@ class HttpClientTests(unittest.TestCase):
             for status in (200, 403):
                 with self.subTest(path=path, status=status):
                     url = f"https://example.test{path}"
+
                     if status == 200:
                         response = MagicMock()
                         response.status = status
                         response.headers = {}
                         response.read.return_value = secrets + b"invalid"
                         response.__enter__.return_value = response
+
                         request = patch.object(
                             http_client, "urlopen", return_value=response
                         )
@@ -131,18 +154,24 @@ class HttpClientTests(unittest.TestCase):
                         error = HTTPError(
                             url, status, "Forbidden", Message(), BytesIO(secrets)
                         )
+
                         request = patch.object(
                             http_client, "urlopen", side_effect=error
                         )
+
                     with (
                         request,
                         self.assertLogs(decky.logger, level="WARNING") as logs,
                     ):
                         result = http_client.request_json_status(url)
+
                     if status != 200:
                         error.close()
+
                     self.assertEqual(result.status, status)
+
                     logged = "\n".join(logs.output)
+
                     for secret in ("private-ra-key", "private-user", "private-token"):
                         self.assertNotIn(secret, logged)
 
@@ -162,5 +191,7 @@ class HttpClientTests(unittest.TestCase):
             )
 
         self.assertEqual(result, {"ok": True})
+
         request = urlopen.call_args.args[0]
+
         self.assertEqual(request.get_header("Authorization"), f"Bearer {token}")

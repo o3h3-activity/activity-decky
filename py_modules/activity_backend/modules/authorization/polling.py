@@ -24,6 +24,7 @@ class PollingCadence:
 
     def rate_limit(self, retry_after_seconds: int) -> None:
         """Honor a server rate limit before the next poll."""
+
         self.base_interval = max(
             self.base_interval + RATE_LIMIT_BACKOFF_SECONDS,
             retry_after_seconds,
@@ -35,6 +36,7 @@ class PollingCadence:
 
     def increase_failure_backoff(self) -> None:
         """Exponentially increase transient failure delay within the cap."""
+
         self.failure_backoff = min(
             max(self.failure_backoff * 2, self.base_interval),
             MAX_FAILURE_BACKOFF_SECONDS,
