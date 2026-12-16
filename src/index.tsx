@@ -16,7 +16,7 @@ export default definePlugin(() => {
 
 	return {
 		name: "Activity",
-		titleView: <div className={staticClasses.Title}>Activity</div>,
+		titleView: <div>Activity</div>,
 		content: <ActivitySettings />,
 		icon: <MdGamepad />,
 		onDismount() {

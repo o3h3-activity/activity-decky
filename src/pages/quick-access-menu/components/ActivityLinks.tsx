@@ -24,6 +24,7 @@ const LINK_ROW_STYLE: CSSProperties = {
 	gap: "8px",
 	width: "100%",
 	paddingTop: "8px",
+	paddingBottom: "8px",
 };
 
 const LINK_ICON_STYLE: CSSProperties = {
