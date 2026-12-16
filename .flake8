@@ -1,0 +1,19 @@
+[flake8]
+require-plugins = flake8-bas
+# Before raise and return; around blocks and multiline assignments; at call boundaries.
+select =
+    BAS110,BAS310,
+    BAS111,BAS311,
+    BAS504,BAS604,BAS704,
+    BAS505,BAS605,BAS705,
+    BAS506,BAS606,BAS706,
+    BAS507,BAS607,BAS707,
+    BAS508,BAS608,BAS708,
+    BAS509,BAS609,BAS709,
+    BAS510,BAS610,BAS710,
+    BAS511,BAS611,BAS711,
+    SPC001,SPC002
+
+[flake8:local-plugins]
+extension = SPC = flake8_spacing:check_statement_spacing
+paths = tools

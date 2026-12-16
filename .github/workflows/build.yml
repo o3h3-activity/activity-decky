@@ -45,6 +45,8 @@ jobs:
           enable-cache: true
       - name: Lint Python
         run: uv run --locked ruff check .
+      - name: Check Python statement spacing
+        run: uv run --locked flake8 main.py py_modules tests tools
       - name: Check Python formatting
         run: uv run --locked ruff format --check .
       - name: Type-check Python

@@ -7,6 +7,8 @@ dependencies = []
 [dependency-groups]
 dev = [
     "basedpyright==1.40.2",
+    "flake8==7.5.0",
+    "flake8-bas==1.1.0",
     "ruff==0.17.7",
 ]
 
@@ -17,7 +19,7 @@ package = false
 target-version = "py314"
 line-length = 88
 unsafe-fixes = false
-include = ["main.py", "py_modules/**/*.py", "tests/**/*.py"]
+include = ["main.py", "py_modules/**/*.py", "tests/**/*.py", "tools/**/*.py"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "B", "UP", "ASYNC", "RUF", "S"]
@@ -47,7 +49,7 @@ known-first-party = ["activity_backend"]
 "tests/test_*.py" = ["S105"]
 
 [tool.basedpyright]
-include = ["main.py", "py_modules"]
+include = ["main.py", "py_modules", "tools"]
 extraPaths = ["py_modules"]
 pythonVersion = "3.14"
 pythonPlatform = "Linux"

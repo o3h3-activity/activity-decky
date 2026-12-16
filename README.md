@@ -133,7 +133,8 @@ Run from the repository root after installing the development dependencies:
 | --- | --- |
 | `pnpm run lint` | Frontend and Python linting |
 | `pnpm run lint:frontend` | Biome, Oxlint, and ESLint frontend checks |
-| `pnpm run lint:python` | Ruff lint checks |
+| `pnpm run lint:python` | Ruff lint checks and Python statement spacing |
+| `pnpm run lint:python:fix` | Apply Ruff fixes and formatting, then insert missing statement blank lines |
 | `pnpm run format:python:check` | Python formatting check |
 | `pnpm run typecheck:frontend` | Strict TypeScript source checking with `skipLibCheck` enabled |
 | `pnpm run typecheck:python` | Strict Python type checking with BasedPyright |
@@ -143,7 +144,11 @@ Run from the repository root after installing the development dependencies:
 | `pnpm run test:python` | Python `unittest` discovery in `tests/` |
 | `pnpm run lint:fix` | Apply frontend lint/format fixes and Python lint/format fixes |
 
-Python scripts invoke `uv run --locked`. CI runs frontend linting, explicit TypeScript checking, frontend tests, Python checks, and a separate Decky package build with a packaged native-extension smoke test. Tags beginning with `v` trigger release publication after those jobs succeed.
+Python scripts invoke `uv run --locked`. Ruff formats the code; Flake8 checks for blank lines before `raise` and `return` and around `if`, `for`, `async for`, `while`, `try`, `with`, `async with`, and `match` blocks when they have neighboring statements. Keep a block's clauses (such as `elif`, `except`, and `finally`) together.
+
+Consecutive single-line assignments can stay together, including assignments whose right-hand side is a call. Related single-line calls can also stay together. Use blank lines around multiline assignments, between standalone calls and assignments, and between consecutive calls when either spans multiple lines. Run `pnpm run lint:python:fix` (also part of `pnpm run lint:fix`) to insert missing blank lines without removing existing ones.
+
+CI runs frontend linting, explicit TypeScript checking, frontend tests, Python checks, and a separate Decky package build with a packaged native-extension smoke test. Tags beginning with `v` trigger release publication after those jobs succeed.
 
 ## Acknowledgements and license
 
