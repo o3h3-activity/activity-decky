@@ -169,6 +169,7 @@ class GameRecognitionTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                     method="POST",
                     body={"hash": "a" * 32, "platform": slug, "serial": "SLUS-00402"},
                     bearer_token=self.token,
+                    sensitive=False,
                 )
 
     async def test_cartridge_evidence_is_exact_and_scoped_by_platform(self) -> None:

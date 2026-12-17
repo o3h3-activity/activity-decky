@@ -334,6 +334,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
                 "method": "POST",
                 "body": {"deviceCode": "a" * 64},
                 "bearer_token": None,
+                "sensitive": True,
             },
         )
 
@@ -1670,6 +1671,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             method="GET",
             body=None,
             bearer_token=token,
+            sensitive=False,
         )
 
     async def test_stale_user_response_cannot_clear_newer_token(self) -> None:

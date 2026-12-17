@@ -70,6 +70,7 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             method="GET",
             body=None,
             bearer_token=self.token,
+            sensitive=False,
         )
 
     async def test_get_activity_rejects_invalid_ids(self) -> None:
@@ -132,6 +133,7 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             method="GET",
             body=None,
             bearer_token=self.token,
+            sensitive=False,
         )
 
     async def test_get_friends_gameplay_rejects_invalid_route_ids_without_http(
@@ -178,12 +180,19 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             request.call_args_list,
             [
-                call(_PROFILE_URL, method="GET", body=None, bearer_token=self.token),
+                call(
+                    _PROFILE_URL,
+                    method="GET",
+                    body=None,
+                    bearer_token=self.token,
+                    sensitive=False,
+                ),
                 call(
                     f"https://activity.o3h3.com/api/v1/games/{game_id}/releases/{release_id}/versions/{revision_id}/comments",
                     method="POST",
                     body={"body": " hello ", "bodyFormat": "steam-bbcode"},
                     bearer_token=self.token,
+                    sensitive=False,
                 ),
             ],
         )
@@ -217,7 +226,11 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                 )
 
                 request.assert_called_once_with(
-                    _PROFILE_URL, method="GET", body=None, bearer_token=self.token
+                    _PROFILE_URL,
+                    method="GET",
+                    body=None,
+                    bearer_token=self.token,
+                    sensitive=False,
                 )
 
     async def test_post_comment_stops_when_profile_lookup_rejects_token(self) -> None:
@@ -232,7 +245,11 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, {"ok": False, "error": "notSignedIn", "status": 0})
 
         request.assert_called_once_with(
-            _PROFILE_URL, method="GET", body=None, bearer_token=self.token
+            _PROFILE_URL,
+            method="GET",
+            body=None,
+            bearer_token=self.token,
+            sensitive=False,
         )
 
         self.assertIsNone(self.authorization.access_token())
@@ -254,7 +271,11 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, {"ok": False, "error": "accountMismatch", "status": 0})
 
         request.assert_called_once_with(
-            _PROFILE_URL, method="GET", body=None, bearer_token=self.token
+            _PROFILE_URL,
+            method="GET",
+            body=None,
+            bearer_token=self.token,
+            sensitive=False,
         )
 
     async def test_post_comment_stops_when_session_changes_during_lookup(self) -> None:
@@ -325,7 +346,11 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
                 )
 
                 request.assert_called_once_with(
-                    _PROFILE_URL, method="GET", body=None, bearer_token=self.token
+                    _PROFILE_URL,
+                    method="GET",
+                    body=None,
+                    bearer_token=self.token,
+                    sensitive=False,
                 )
 
                 if change == "replaced":
@@ -428,6 +453,7 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             method="DELETE",
             body=None,
             bearer_token=self.token,
+            sensitive=False,
         )
 
     async def test_stale_comments_401_preserves_a_replacement_session(self) -> None:
@@ -535,6 +561,7 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             method="GET",
             body=None,
             bearer_token=self.token,
+            sensitive=False,
         )
 
     async def test_recent_playtime_preserves_response_data(self) -> None:
@@ -558,6 +585,7 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
             method="GET",
             body=None,
             bearer_token=self.token,
+            sensitive=False,
         )
 
     async def test_profile_games_401_ends_the_current_session(self) -> None:

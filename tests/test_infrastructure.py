@@ -3,15 +3,78 @@
 import json
 import stat
 import unittest
+from contextlib import contextmanager
 from email.message import Message
 from io import BytesIO
-from unittest.mock import MagicMock, patch
+from typing import TYPE_CHECKING
+from unittest.mock import patch
 from urllib.error import HTTPError
+from urllib.request import HTTPHandler, HTTPSHandler
+from urllib.response import addinfourl
 
 from backend_support import BackendTestCase, decky
 
 from activity_backend.infrastructure import http_client
+from activity_backend.infrastructure.activity_transport import ActivityApiClient
+from activity_backend.modules.achievements.adapters.http import RetroAchievementsHttpApi
+from activity_backend.modules.authorization.adapters.device_endpoint import (
+    ActivityDeviceAuthorizationEndpoint,
+)
+from activity_backend.modules.authorization.models import (
+    DeviceStartSuccess,
+    RetroAchievementsCredentials,
+)
 from activity_backend.shared import HttpJsonResponse
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from urllib.request import Request
+
+_PROFILE_URL = "https://example.test/api/v1/me"
+_BEARER = "pat_" + "a" * 64
+_RA_CREDENTIALS = RetroAchievementsCredentials("stub-account", "stub-api-key")
+
+_RA_PROGRESS_URL = (
+    "https://retroachievements.org/API/API_GetGameInfoAndUserProgress.php"
+    "?z=stub-account&y=stub-api-key&u=stub-account&g=42"
+)
+
+_RESPONSE_REASON = "private-reason-sentinel"
+
+type _Reply = tuple[int, bytes, dict[str, str]]
+
+
+@contextmanager
+def _stub_http(*replies: _Reply | OSError) -> Iterator[list[Request]]:
+    """Keep urllib's real request and redirect logic; replace socket dispatch."""
+    sent: list[Request] = []
+    fixtures = iter(replies)
+
+    def dispatch(_handler: HTTPHandler | HTTPSHandler, request: Request) -> addinfourl:
+        sent.append(request)
+
+        reply = next(fixtures)
+
+        if isinstance(reply, OSError):
+            raise reply
+
+        status, body, fields = reply
+        headers = Message()
+
+        for name, value in fields.items():
+            headers[name] = value
+
+        response = addinfourl(BytesIO(body), headers, request.full_url, status)
+        response.msg = _RESPONSE_REASON
+
+        return response
+
+    with (
+        patch("urllib.request.getproxies", return_value={}),
+        patch.object(HTTPSHandler, "https_open", dispatch),
+        patch.object(HTTPHandler, "http_open", dispatch),
+    ):
+        yield sent
 
 
 class SettingsStoreTests(BackendTestCase):
@@ -84,7 +147,7 @@ class HttpClientTests(unittest.TestCase):
                 with patch.object(http_client, "urlopen", side_effect=error):
                     result = http_client.request_json_status("https://example.test")
 
-                error.close()
+                self.assertTrue(error.fp.closed)
 
                 self.assertEqual(
                     result,
@@ -112,8 +175,6 @@ class HttpClientTests(unittest.TestCase):
                 "https://example.test/api/v1/comments?y=secret-key", method="POST"
             )
 
-        error.close()
-
         [line] = logs.output
 
         self.assertIn("POST example.test/api/v1/comments -> HTTP 404", line)
@@ -124,74 +185,390 @@ class HttpClientTests(unittest.TestCase):
 
         self.assertNotIn("secret-key", line)
 
-    def test_credential_responses_never_leak_into_diagnostics(self) -> None:
-        """Redact both error envelopes and malformed successful credential bodies."""
+    def test_bearer_redirects_cannot_change_https_origin(self) -> None:
+        """Reject redirects before dispatching with a bearer header elsewhere."""
+        for status in (301, 302, 303, 307, 308):
+            for target in (
+                "https://other.test/next",
+                "https://example.test:444/next",
+                "http://example.test/next",
+                "http://example.test:443/next",
+            ):
+                with self.subTest(status=status, target=target):
+                    self._assert_bearer_redirect_rejected(status, target)
 
-        secrets = (
-            b'{"apiKey":"private-ra-key","userName":"private-user",'
-            b'"accessToken":"private-token"}'
-        )
-
-        for path in (
-            "/api/v1/auth/device/token",
-            "/api/v1/me/retroachievements/credentials",
+    def test_unfollowed_bearer_redirects_are_not_json_responses(self) -> None:
+        """Reject invalid locations, missing locations, and unsupported statuses."""
+        for status, target in (
+            (302, "https://example.test:invalid/next"),
+            (302, "https://example.test:0/next"),
+            (301, "https://[invalid/next"),
+            (302, "https://stub-user@example.test/next"),
+            (302, None),
+            (300, "/next"),
         ):
-            for status in (200, 403):
-                with self.subTest(path=path, status=status):
-                    url = f"https://example.test{path}"
+            with self.subTest(status=status, target=target):
+                self._assert_bearer_redirect_rejected(status, target)
 
-                    if status == 200:
-                        response = MagicMock()
-                        response.status = status
-                        response.headers = {}
-                        response.read.return_value = secrets + b"invalid"
-                        response.__enter__.return_value = response
+    def _assert_bearer_redirect_rejected(self, status: int, target: str | None) -> None:
+        headers = {"x-request-id": "redirect-123"}
 
-                        request = patch.object(
-                            http_client, "urlopen", return_value=response
-                        )
-                    else:
-                        error = HTTPError(
-                            url, status, "Forbidden", Message(), BytesIO(secrets)
-                        )
+        if target is not None:
+            headers["Location"] = target
 
-                        request = patch.object(
-                            http_client, "urlopen", side_effect=error
-                        )
+        with (
+            _stub_http(
+                (status, b'{"private-redirect-body":true}', headers),
+                (200, b'{"ok":true}', {}),
+            ) as sent,
+            self.assertLogs(decky.logger, level="WARNING") as logs,
+        ):
+            result = http_client.request_json_status(_PROFILE_URL, bearer_token=_BEARER)
 
-                    with (
-                        request,
-                        self.assertLogs(decky.logger, level="WARNING") as logs,
-                    ):
-                        result = http_client.request_json_status(url)
+            self.assertEqual([request.full_url for request in sent], [_PROFILE_URL])
+            self.assertIsNone(result)
 
-                    if status != 200:
-                        error.close()
+        [line] = logs.output
 
-                    self.assertEqual(result.status, status)
+        self.assertIn(f"GET example.test/api/v1/me -> HTTP {status}", line)
+        self.assertIn("request id redirect-123", line)
+        self.assertNotIn(_RESPONSE_REASON, line)
+        self.assertNotIn("private-redirect-body", line)
 
-                    logged = "\n".join(logs.output)
+        if target is not None:
+            self.assertNotIn(target, line)
 
-                    for secret in ("private-ra-key", "private-user", "private-token"):
-                        self.assertNotIn(secret, logged)
+    def test_bearer_request_rejects_invalid_initial_origins(self) -> None:
+        """Require a valid HTTPS host and port without URL userinfo."""
+        for url, operation in (
+            ("http://example.test/api?y=private-query", "GET example.test/api"),
+            ("https:///api", "GET /api"),
+            ("https://example.test:invalid/api", "GET example.test/api"),
+            ("https://stub-user:stub-pass@example.test/api", "GET example.test/api"),
+            ("https://[invalid/api", "GET"),
+            ("https://fe80%3A%3A1/api", "GET fe80%3A%3A1/api"),
+            ("https://example%2Etest/api", "GET example%2Etest/api"),
+        ):
+            with (
+                self.subTest(url=url),
+                _stub_http((200, b"{}", {})) as sent,
+                self.assertLogs(decky.logger, level="ERROR") as logs,
+            ):
+                self.assertIsNone(
+                    http_client.request_json_status(url, bearer_token=_BEARER)
+                )
 
-    def test_request_json_forwards_bearer_header(self) -> None:
-        """Attach bearer credentials through the convenience JSON wrapper."""
-        response = MagicMock()
-        response.status = 200
-        response.headers = {}
-        response.read.return_value = b'{"ok":true}'
-        response.__enter__.return_value = response
-        response.__exit__.return_value = False
-        token = "pat_" + "a" * 64
+                self.assertEqual(sent, [])
 
-        with patch.object(http_client, "urlopen", return_value=response) as urlopen:
-            result = http_client.request_json(
-                "https://example.test/me", bearer_token=token
+                self.assertEqual(
+                    [record.getMessage() for record in logs.records],
+                    [f"{operation} failed (HTTP -; request id -)"],
+                )
+
+    def test_bearer_transport_failure_does_not_log_exception_details(self) -> None:
+        """Keep a transport exception's URL and credentials out of logs."""
+        url = f"{_PROFILE_URL}?y=private-query#private-fragment"
+
+        with (
+            _stub_http(OSError(f"Failed to send {_BEARER} to {url}")),
+            self.assertLogs(decky.logger, level="ERROR") as logs,
+        ):
+            self.assertIsNone(
+                http_client.request_json_status(url, bearer_token=_BEARER)
             )
 
-        self.assertEqual(result, {"ok": True})
+        self.assertEqual(
+            [record.getMessage() for record in logs.records],
+            ["GET example.test/api/v1/me failed (HTTP -; request id -)"],
+        )
 
-        request = urlopen.call_args.args[0]
+    def test_bearer_redirects_follow_the_same_https_origin(self) -> None:
+        """Preserve the bearer header on redirects within an equivalent origin."""
+        for target, destination in (
+            ("/next", "https://example.test/next"),
+            ("https://EXAMPLE.test:443/next", "https://EXAMPLE.test:443/next"),
+        ):
+            with (
+                self.subTest(target=target),
+                _stub_http(
+                    (302, b"", {"Location": target}),
+                    (200, b'{"ok":true}', {}),
+                ) as sent,
+            ):
+                result = http_client.request_json(_PROFILE_URL, bearer_token=_BEARER)
 
-        self.assertEqual(request.get_header("Authorization"), f"Bearer {token}")
+                self.assertEqual(result, {"ok": True})
+
+                self.assertEqual(
+                    [
+                        (request.full_url, request.get_header("Authorization"))
+                        for request in sent
+                    ],
+                    [
+                        (_PROFILE_URL, f"Bearer {_BEARER}"),
+                        (destination, f"Bearer {_BEARER}"),
+                    ],
+                )
+
+    def test_bearer_redirects_normalize_ipv6_without_changing_scope(self) -> None:
+        """Follow equivalent IPv6 spellings but not a different scope."""
+        initial = "https://[fe80:0:0:0:0:0:0:1%25zone]/api/v1/me"
+        same_origin = "https://[fe80::1%25zone]/next"
+        different_scope = "https://[fe80::1%25ZONE]/next"
+
+        with (
+            _stub_http(
+                (302, b"", {"Location": same_origin}),
+                (302, b"", {"Location": different_scope}),
+                (200, b'{"ok":true}', {}),
+            ) as sent,
+            self.assertLogs(decky.logger, level="WARNING"),
+        ):
+            result = http_client.request_json(initial, bearer_token=_BEARER)
+
+        self.assertIsNone(result)
+
+        self.assertEqual(
+            [
+                (request.full_url, request.get_header("Authorization"))
+                for request in sent
+            ],
+            [(initial, f"Bearer {_BEARER}"), (same_origin, f"Bearer {_BEARER}")],
+        )
+
+    def test_bearer_redirect_chain_stops_before_leaving_initial_origin(self) -> None:
+        """Allow an initial same-origin hop but reject the next off-origin hop."""
+        with (
+            _stub_http(
+                (302, b"", {"Location": "/next"}),
+                (308, b'{"ok":true}', {"Location": "https://other.test/next"}),
+                (200, b'{"ok":true}', {}),
+            ) as sent,
+            self.assertLogs(decky.logger, level="WARNING") as logs,
+        ):
+            result = http_client.request_json_status(_PROFILE_URL, bearer_token=_BEARER)
+
+            self.assertEqual(
+                [request.full_url for request in sent],
+                [_PROFILE_URL, "https://example.test/next"],
+            )
+
+            self.assertIsNone(result)
+
+        self.assertIn("GET example.test/api/v1/me -> HTTP 308", logs.output[0])
+
+    def test_bearer_redirect_loop_is_not_a_success(self) -> None:
+        """Let urllib stop a same-origin loop without surfacing its JSON body."""
+        loop = (302, b'{"ok":true}', {"Location": _PROFILE_URL})
+
+        with (
+            _stub_http(*([loop] * 5)) as sent,
+            self.assertLogs(decky.logger, level="WARNING"),
+        ):
+            self.assertIsNone(
+                http_client.request_json(_PROFILE_URL, bearer_token=_BEARER)
+            )
+
+        self.assertGreater(len(sent), 1)
+
+    def test_bearer_http_error_preserves_json_and_retry_after(self) -> None:
+        """Keep an ordinary protected rate-limit response available to callers."""
+        with (
+            _stub_http((429, b'{"error":"rate_limited"}', {"Retry-After": "20"})),
+            self.assertLogs(decky.logger, level="WARNING"),
+        ):
+            result = http_client.request_json_status(_PROFILE_URL, bearer_token=_BEARER)
+
+        self.assertEqual(result, HttpJsonResponse(429, {"error": "rate_limited"}, 20))
+
+    def test_public_game_lookup_can_follow_a_cross_origin_redirect(self) -> None:
+        """Keep urllib's redirect behavior for public requests."""
+        target = "https://other.test/gameid"
+
+        with _stub_http(
+            (302, b"", {"Location": target}),
+            (200, b'{"Success":true,"GameID":42}', {}),
+        ) as sent:
+            result = RetroAchievementsHttpApi().lookup_game_id("a" * 32)
+
+        self.assertEqual(result, 42)
+
+        self.assertEqual(
+            [request.full_url for request in sent],
+            ["https://retroachievements.org/dorequest.php", target],
+        )
+
+
+class CredentialHttpTests(unittest.IsolatedAsyncioTestCase):
+    """Exercise credentialed requests through the production adapters."""
+
+    async def test_device_grant_requests_reject_cross_origin_redirects(self) -> None:
+        """Report a blocked grant redirect as unreachable, not a grant outcome."""
+
+        endpoint = ActivityDeviceAuthorizationEndpoint(
+            ActivityApiClient("https://example.test/api")
+        )
+
+        for path, request in (
+            ("/api/v1/auth/device", endpoint.start),
+            ("/api/v1/auth/device/token", lambda: endpoint.poll("stub-device-code")),
+        ):
+            for status, target in ((302, "https://other.test/next"), (307, "/next")):
+                with self.subTest(path=path, status=status):
+                    with (
+                        _stub_http(
+                            (
+                                status,
+                                b'{"status":"pending"}',
+                                {"Location": target, "x-request-id": "grant-123"},
+                            ),
+                            (200, b'{"status":"pending"}', {}),
+                        ) as sent,
+                        self.assertLogs(decky.logger, level="WARNING") as logs,
+                    ):
+                        result = await request()
+
+                        self.assertEqual(
+                            [item.full_url for item in sent],
+                            [f"https://example.test{path}"],
+                        )
+
+                        self.assertEqual(result.kind, "unreachable")
+
+                    self.assertIn(
+                        f"POST example.test{path} -> HTTP {status}", logs.output[0]
+                    )
+
+                    self.assertIn("request id grant-123", logs.output[0])
+
+    def test_progress_rejects_and_does_not_log_cross_origin_redirect(self) -> None:
+        """Never dispatch a credentialed progress query to a different origin."""
+        target = "https://other.test/next?y=stub-redirect-key"
+
+        with (
+            _stub_http(
+                (
+                    302,
+                    b'{"private-redirect-body":true}',
+                    {"Location": target, "x-request-id": "progress-123"},
+                ),
+                (200, b'{"ok":true}', {}),
+            ) as sent,
+            self.assertLogs(decky.logger, level="WARNING") as logs,
+        ):
+            result = RetroAchievementsHttpApi().get_progress(_RA_CREDENTIALS, 42)
+
+            self.assertEqual([item.full_url for item in sent], [_RA_PROGRESS_URL])
+            self.assertIsNone(result)
+
+        [line] = logs.output
+
+        self.assertIn("request id progress-123", line)
+
+        for text in (
+            target,
+            "other.test",
+            "stub-redirect-key",
+            "stub-api-key",
+            "?",
+            "private-redirect-body",
+            _RESPONSE_REASON,
+        ):
+            self.assertNotIn(text, line)
+
+    async def test_credential_response_logs_contain_only_metadata(self) -> None:
+        """Keep credential request values, body and reason out of HTTP logs."""
+
+        endpoint = ActivityDeviceAuthorizationEndpoint(
+            ActivityApiClient("https://example.test/api")
+        )
+
+        achievements = RetroAchievementsHttpApi()
+
+        async def get_progress() -> object:
+            return achievements.get_progress(_RA_CREDENTIALS, 42)
+
+        for operation, request in (
+            ("POST example.test/api/v1/auth/device", endpoint.start),
+            (
+                "POST example.test/api/v1/auth/device/token",
+                lambda: endpoint.poll("stub-device-code"),
+            ),
+            (
+                "GET example.test/api/v1/me/retroachievements/credentials",
+                lambda: endpoint.sync_retro_achievements_credentials(_BEARER),
+            ),
+            (
+                "GET retroachievements.org/API/API_GetGameInfoAndUserProgress.php",
+                get_progress,
+            ),
+        ):
+            for status, level, body in (
+                (200, "ERROR", b'{"detail":"malformed-body-sentinel"'),
+                (403, "WARNING", b'{"error":"http-error-body-sentinel"}'),
+            ):
+                headers = {"Set-Cookie": "stub-response-cookie"}
+
+                if status != 403 or request is not get_progress:
+                    headers["x-request-id"] = f"credential-{status}"
+
+                with self.subTest(operation=operation, status=status):
+                    with (
+                        _stub_http((status, body, headers)),
+                        self.assertLogs(decky.logger, level="DEBUG") as logs,
+                    ):
+                        await request()
+
+                    records = [
+                        (entry.levelname, entry.getMessage()) for entry in logs.records
+                    ]
+
+                    logged = "\n".join(line for _, line in records)
+
+                    for secret in (
+                        "malformed-body-sentinel",
+                        "http-error-body-sentinel",
+                        _RESPONSE_REASON,
+                        _BEARER,
+                        _RA_CREDENTIALS.api_key,
+                        _RA_CREDENTIALS.username,
+                        "stub-device-code",
+                        "stub-response-cookie",
+                        "?",
+                    ):
+                        self.assertNotIn(secret, logged)
+
+                    request_id = headers.get("x-request-id", "-")
+                    fields = (operation, f"HTTP {status}", f"request id {request_id}")
+
+                    self.assertTrue(
+                        any(
+                            severity == level and all(field in line for field in fields)
+                            for severity, line in records
+                        ),
+                        logged,
+                    )
+
+    async def test_successful_device_grant_keeps_codes(self) -> None:
+        """Suppress diagnostics, not the credentials returned to the sign-in UI."""
+
+        endpoint = ActivityDeviceAuthorizationEndpoint(
+            ActivityApiClient("https://example.test/api")
+        )
+
+        grant = (
+            b'{"deviceCode":"stub-device-code","userCode":"BCDF-GHJK",'
+            b'"verificationUri":"https://example.test/device",'
+            b'"verificationUriComplete":"https://example.test/device?code=BCDF-GHJK",'
+            b'"expiresIn":600,"interval":5}'
+        )
+
+        with (
+            _stub_http((201, grant, {})),
+            self.assertNoLogs(decky.logger, level="DEBUG"),
+        ):
+            result = await endpoint.start()
+
+        self.assertIsInstance(result, DeviceStartSuccess)
+        self.assertEqual(result.grant.device_code, "stub-device-code")
+        self.assertEqual(result.grant.user_code, "BCDF-GHJK")

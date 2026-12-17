@@ -50,4 +50,4 @@ class RetroAchievementsHttpApi:
             }
         )
 
-        return request_json(f"{RA_PROGRESS_URL}?{query}")
+        return request_json(f"{RA_PROGRESS_URL}?{query}", sensitive=True)

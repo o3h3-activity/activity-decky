@@ -27,7 +27,7 @@ class Settings(Protocol):
 
 
 class ActivityTransport(Protocol):
-    """Cancellation-safe Activity transport without credential policy."""
+    """Cancellation-safe Activity transport for public and sensitive requests."""
 
     async def send(
         self,
@@ -37,6 +37,7 @@ class ActivityTransport(Protocol):
         query: Sequence[tuple[str, str]] = (),
         body: object = None,
         token: str | None = None,
+        sensitive: bool = False,
     ) -> HttpJsonResponse | None:
         """Send a request and return its response, or None on transport failure."""
         ...

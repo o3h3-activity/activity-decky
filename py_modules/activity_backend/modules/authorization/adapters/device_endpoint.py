@@ -42,13 +42,18 @@ class ActivityDeviceAuthorizationEndpoint:
 
     async def start(self) -> DeviceStartResult:
         """Request and classify a fresh device authorization grant."""
-        return self._decode_start(await self._transport.send("POST", DEVICE_START_PATH))
+        return self._decode_start(
+            await self._transport.send("POST", DEVICE_START_PATH, sensitive=True)
+        )
 
     async def poll(self, device_code: str) -> DevicePollResult:
         """Poll and classify the authorization status of a device grant."""
         return self._decode_poll(
             await self._transport.send(
-                "POST", DEVICE_TOKEN_PATH, body={"deviceCode": device_code}
+                "POST",
+                DEVICE_TOKEN_PATH,
+                body={"deviceCode": device_code},
+                sensitive=True,
             )
         )
 

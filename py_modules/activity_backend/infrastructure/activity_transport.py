@@ -54,6 +54,7 @@ class ActivityApiClient:
         query: Sequence[tuple[str, str]] = (),
         body: object = None,
         token: str | None = None,
+        sensitive: bool = False,
     ) -> HttpJsonResponse | None:
         """Drain a blocking request before propagating caller cancellation."""
 
@@ -64,6 +65,7 @@ class ActivityApiClient:
                 method=method,
                 body=body,
                 bearer_token=token,
+                sensitive=sensitive,
             ),
             name="activity.http",
         )

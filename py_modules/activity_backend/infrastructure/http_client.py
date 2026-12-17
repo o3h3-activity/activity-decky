@@ -2,23 +2,33 @@
 
 import json
 import ssl
-from typing import TYPE_CHECKING, cast
+from ipaddress import IPv6Address
+from typing import TYPE_CHECKING, cast, final
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import (
+    HTTPRedirectHandler,
+    HTTPSHandler,
+    Request,
+    build_opener,
+    urlopen,
+)
 
 import decky
 from activity_backend.shared import HttpJsonResponse
 
 if TYPE_CHECKING:
     from email.message import Message
-    from http.client import HTTPResponse
+    from http.client import HTTPMessage, HTTPResponse
+    from typing import IO
+    from urllib.parse import SplitResult
 
 REQUEST_TIMEOUT_SECONDS = 10
 MAX_RETRY_AFTER_SECONDS = 24 * 60 * 60
 MAX_LOGGED_BODY_CHARACTERS = 1000
 USER_AGENT = f"ActivityDecky/{decky.DECKY_PLUGIN_VERSION} (Linux)"
 SYSTEM_CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
+_PROTECTED_TRANSPORT_FAILURE = "%s failed (HTTP -; request id -)"
 
 
 def _default_ssl_context() -> ssl.SSLContext:
@@ -39,6 +49,87 @@ def _default_ssl_context() -> ssl.SSLContext:
 
 
 DEFAULT_SSL_CONTEXT = _default_ssl_context()
+
+
+def _https_origin(parts: SplitResult) -> tuple[str, int] | None:
+    """Return the normalized host and effective port of a valid HTTPS origin.
+
+    urllib percent-decodes the authority before splitting host and port, so an
+    escaped unbracketed host could compare equal yet connect elsewhere.
+    """
+    host = parts.hostname
+
+    if parts.scheme != "https" or not host or parts.username is not None:
+        return None
+
+    try:
+        port = parts.port
+
+        if parts.netloc.startswith("["):
+            host = str(IPv6Address(host))
+        elif "%" in host:
+            return None
+    except ValueError:
+        return None
+
+    return host, 443 if port is None else port
+
+
+@final
+class _SameOriginHTTPSRedirectHandler(HTTPRedirectHandler):
+    """Follow only redirects back to the protected request's starting origin."""
+
+    def __init__(self, origin: tuple[str, int]) -> None:
+        self._origin: tuple[str, int] = origin
+
+    def redirect_request(
+        self,
+        req: Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> Request | None:
+        """Veto off-origin hops before urllib copies headers and opens the URL."""
+        if _https_origin(urlsplit(newurl)) != self._origin:
+            return None
+
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    def http_error_302(
+        self, req: Request, fp: IO[bytes], code: int, msg: str, headers: HTTPMessage
+    ) -> HTTPResponse | None:
+        """Keep the redirect status and headers when urllib rejects a malformed URL."""
+        try:
+            return cast(
+                "HTTPResponse | None",
+                super().http_error_302(req, fp, code, msg, headers),
+            )
+        except ValueError:
+            raise HTTPError(
+                req.full_url, code, "Invalid HTTPS redirect", headers, fp
+            ) from None
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
+def _open_request(request: Request, *, origin: tuple[str, int] | None) -> HTTPResponse:
+    """Keep the default opener for public traffic and isolate protected redirects."""
+    if origin is None:
+        return cast(
+            "HTTPResponse",
+            urlopen(  # noqa: S310 -- configured endpoints, verified TLS context
+                request, timeout=REQUEST_TIMEOUT_SECONDS, context=DEFAULT_SSL_CONTEXT
+            ),
+        )
+
+    opener = build_opener(
+        HTTPSHandler(context=DEFAULT_SSL_CONTEXT),
+        _SameOriginHTTPSRedirectHandler(origin),
+    )
+
+    return cast("HTTPResponse", opener.open(request, timeout=REQUEST_TIMEOUT_SECONDS))
 
 
 def _retry_after_seconds(headers: Message | None) -> int:
@@ -77,11 +168,8 @@ def _request_id(headers: Message | None) -> str:
     return value if isinstance(value, str) else "-"
 
 
-def _body_excerpt(raw: bytes, path: str) -> str:
-    """Bound diagnostics without exposing credential-bearing response bodies."""
-    if path.endswith(("/auth/device/token", "/retroachievements/credentials")):
-        return "<redacted credentials>"
-
+def _body_excerpt(raw: bytes) -> str:
+    """Bound public response body diagnostics."""
     text = raw.decode("utf-8", errors="replace").strip()
 
     if not text:
@@ -93,6 +181,69 @@ def _body_excerpt(raw: bytes, path: str) -> str:
     return text
 
 
+def _success_response(
+    response: HTTPResponse, operation: str, *, protected: bool
+) -> HttpJsonResponse:
+    """Decode the body, logging invalid JSON without exposing protected data."""
+    raw = response.read()
+    payload = _decode_json(raw)
+
+    if raw and payload is None:
+        if protected:
+            decky.logger.error(
+                "Invalid JSON from %s (HTTP %s; request id %s)",
+                operation,
+                response.status,
+                _request_id(response.headers),
+            )
+        else:
+            decky.logger.error(
+                "Invalid JSON from %s (HTTP %s): %s",
+                operation,
+                response.status,
+                _body_excerpt(raw),
+            )
+
+    return HttpJsonResponse(
+        response.status, payload, _retry_after_seconds(response.headers)
+    )
+
+
+def _error_response(
+    error: HTTPError, operation: str, *, protected: bool
+) -> HttpJsonResponse | None:
+    """Retain ordinary HTTP failures, but never surface a refused protected redirect."""
+    if protected:
+        decky.logger.warning(
+            "%s -> HTTP %s (request id %s)",
+            operation,
+            error.code,
+            _request_id(error.headers),
+        )
+
+        if 300 <= error.code < 400:
+            return None
+
+    try:
+        raw = error.read()
+    except OSError:
+        raw = b""
+
+    if not protected:
+        decky.logger.warning(
+            "%s -> HTTP %s %s (request id %s): %s",
+            operation,
+            error.code,
+            error.reason,
+            _request_id(error.headers),
+            _body_excerpt(raw),
+        )
+
+    return HttpJsonResponse(
+        error.code, _decode_json(raw), _retry_after_seconds(error.headers)
+    )
+
+
 def request_json_status(
     url: str,
     *,
@@ -100,9 +251,30 @@ def request_json_status(
     body: object = None,
     form: dict[str, str] | None = None,
     bearer_token: str | None = None,
+    sensitive: bool = False,
 ) -> HttpJsonResponse | None:
-    """Return an HTTP response's status, JSON body, and retry metadata."""
-    parts = urlsplit(url)
+    """Return JSON and HTTP metadata; pin protected requests to their HTTPS origin."""
+    protected = sensitive or bearer_token is not None
+
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        if not protected:
+            raise
+
+        decky.logger.error(_PROTECTED_TRANSPORT_FAILURE, method)
+
+        return None
+
+    host = parts.hostname if protected else parts.netloc
+    operation = f"{method} {host or ''}{parts.path}"
+    origin = _https_origin(parts) if protected else None
+
+    if protected and origin is None:
+        decky.logger.error(_PROTECTED_TRANSPORT_FAILURE, operation)
+
+        return None
+
     headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
     data: bytes | None = None
 
@@ -117,56 +289,19 @@ def request_json_status(
         headers["Authorization"] = f"Bearer {bearer_token}"
 
     try:
-        # Only configured HTTPS origins reach this transport; S310 is a scheme audit.
+        # Protected origins are validated above; public callers use configured URLs.
         request = Request(url, data=data, headers=headers, method=method)  # noqa: S310
 
-        with cast(
-            "HTTPResponse",
-            urlopen(  # noqa: S310 -- configured HTTPS origins, verified TLS context
-                request, timeout=REQUEST_TIMEOUT_SECONDS, context=DEFAULT_SSL_CONTEXT
-            ),
-        ) as response:
-            raw = response.read()
-            payload = _decode_json(raw)
-
-            if raw and payload is None:
-                decky.logger.error(
-                    "Invalid JSON from %s %s%s (HTTP %s): %s",
-                    method,
-                    parts.netloc,
-                    parts.path,
-                    response.status,
-                    _body_excerpt(raw, parts.path),
-                )
-
-            return HttpJsonResponse(
-                response.status, payload, _retry_after_seconds(response.headers)
-            )
+        with _open_request(request, origin=origin) as response:
+            return _success_response(response, operation, protected=protected)
     except HTTPError as error:
-        try:
-            raw = error.read()
-        except OSError:
-            raw = b""
-
-        # Query strings are omitted: RetroAchievements carries its API key there.
-        decky.logger.warning(
-            "%s %s%s -> HTTP %s %s (request id %s): %s",
-            method,
-            parts.netloc,
-            parts.path,
-            error.code,
-            error.reason,
-            _request_id(error.headers),
-            _body_excerpt(raw, parts.path),
-        )
-
-        return HttpJsonResponse(
-            error.code, _decode_json(raw), _retry_after_seconds(error.headers)
-        )
+        with error:
+            return _error_response(error, operation, protected=protected)
     except OSError as error:
-        decky.logger.error(
-            "%s %s%s failed: %r", method, parts.netloc, parts.path, error
-        )
+        if protected:
+            decky.logger.error(_PROTECTED_TRANSPORT_FAILURE, operation)
+        else:
+            decky.logger.error("%s failed: %r", operation, error)
 
         return None
 
@@ -178,6 +313,7 @@ def request_json(
     body: object = None,
     form: dict[str, str] | None = None,
     bearer_token: str | None = None,
+    sensitive: bool = False,
 ) -> object:
     """Perform a blocking HTTP request and decode its JSON response; None on failure."""
 
@@ -187,6 +323,7 @@ def request_json(
         body=body,
         form=form,
         bearer_token=bearer_token,
+        sensitive=sensitive,
     )
 
     if result is None or result.status >= 400:
