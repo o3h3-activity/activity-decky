@@ -65,6 +65,12 @@ type LoggerModule = { default: typeof logger };
 const ACTIVITY_STEAM_ID = "76561198000000000";
 const UNSUPPORTED_SHORTCUT_ID = 42;
 const SUPPORTED_SHORTCUT_ID = 84;
+const CURRENT_USER_ACHIEVEMENTS_KEY = [
+	"achievements",
+	SUPPORTED_SHORTCUT_ID,
+	"user_achievements",
+	ACTIVITY_STEAM_ID,
+] as const;
 const SIGNED_OUT_STATE: DeviceAuthorizationState = {
 	accessTokensUrl: "",
 	codeExpiresAt: 0,
@@ -113,11 +119,18 @@ let endIntegrationSession: () => void;
 type StoredQuery = {
 	data: unknown;
 	query: QueryCacheEntry;
+	refetch?: () => Promise<unknown>;
 };
 
-function createClient(): SteamQueryClient & {
+type TestQueryClient = SteamQueryClient & {
+	observeQuery: (
+		key: readonly unknown[],
+		refetch: () => Promise<unknown>,
+	) => void;
 	succeedQuery: (key: readonly unknown[], data: unknown) => void;
-} {
+};
+
+function createClient(): TestQueryClient {
 	const listeners = new Set<(event: QueryCacheEvent) => void>();
 	const queries = new Map<string, StoredQuery>();
 
@@ -127,13 +140,14 @@ function createClient(): SteamQueryClient & {
 		manual?: true,
 	): unknown {
 		const id = JSON.stringify(key);
-		const query = queries.get(id)?.query ?? { queryKey: [...key] };
+		const entry = queries.get(id) ?? { data, query: { queryKey: [...key] } };
 		const action = { data, manual, type: "success" };
 
-		queries.set(id, { data, query });
+		entry.data = data;
+		queries.set(id, entry);
 
 		for (const listener of listeners) {
-			listener({ action, query, type: "updated" });
+			listener({ action, query: entry.query, type: "updated" });
 		}
 
 		return data;
@@ -151,9 +165,24 @@ function createClient(): SteamQueryClient & {
 			},
 		}),
 		getQueryData: (key) => queries.get(JSON.stringify(key))?.data,
-		invalidateQueries: ({ predicate }) => {
-			for (const { query } of queries.values()) {
-				predicate(query);
+		invalidateQueries: async ({ predicate }) => {
+			for (const { query, refetch } of queries.values()) {
+				if (predicate(query) && refetch && query.queryKey) {
+					writeQuery(query.queryKey, await refetch());
+				}
+			}
+		},
+		observeQuery: (key, refetch) => {
+			const entry = queries.get(JSON.stringify(key));
+
+			if (!entry) {
+				throw new Error("Seed the query before observing it");
+			}
+
+			entry.refetch = refetch;
+
+			for (const listener of listeners) {
+				listener({ query: entry.query, type: "observerAdded" });
 			}
 		},
 		removeQueries: ({ queryKey }) => {
@@ -517,31 +546,48 @@ const RETRO_ACHIEVEMENTS_RESPONSE = {
 	Title: "A game",
 };
 
-async function createAccountChangeFixture(): Promise<{
+const LOCKED_RETRO_ACHIEVEMENTS_RESPONSE = {
+	...RETRO_ACHIEVEMENTS_RESPONSE,
+	Achievements: {
+		123: {
+			...RETRO_ACHIEVEMENTS_RESPONSE.Achievements[123],
+			DateEarned: undefined,
+		},
+	},
+};
+
+function requestCurrentNativeProgress(): Promise<NativeUserResponse> {
+	return requireHandled(
+		invoke("GetUserAchievements", [
+			undefined,
+			{ appid: SUPPORTED_SHORTCUT_ID, steamid: ACTIVITY_STEAM_ID },
+		]),
+	);
+}
+
+type ProgressRefreshFixture = {
 	appData: { details: { achievements?: unknown; unAppID: number } };
-	client: SteamQueryClient;
-	key: (number | string)[];
+	client: TestQueryClient;
 	patcher: SteamYourStuffAchievementsPatcher;
 	pending: PromiseWithResolvers<unknown>;
-	pendingAppId: number;
 	provider: RetroAchievements;
-	response: typeof RETRO_ACHIEVEMENTS_RESPONSE;
-}> {
+};
+
+async function createProgressRefreshFixture(): Promise<ProgressRefreshFixture> {
 	vi.useFakeTimers();
-	const pendingAppId = SUPPORTED_SHORTCUT_ID + 1;
 	const pending = Promise.withResolvers<unknown>();
-	const appData: { details: { achievements?: unknown; unAppID: number } } = {
+	const appData: ProgressRefreshFixture["appData"] = {
 		details: { unAppID: SUPPORTED_SHORTCUT_ID },
 	};
 	const client = createClient();
-	const key = ["achievements", SUPPORTED_SHORTCUT_ID, "schema_v2"];
 
-	client.setQueryData(key, { achievements: ["old account"] });
 	mocks.queryClient = client;
 	mocks.getAppData.mockReturnValue(appData);
-	mocks.isSupported.mockReturnValue(true);
+	mocks.isSupported.mockImplementation(
+		(appId) => appId === SUPPORTED_SHORTCUT_ID,
+	);
 	mocks.progress
-		.mockResolvedValueOnce(RETRO_ACHIEVEMENTS_RESPONSE)
+		.mockResolvedValueOnce(LOCKED_RETRO_ACHIEVEMENTS_RESPONSE)
 		.mockReturnValueOnce(pending.promise);
 
 	const provider = new RetroAchievements({
@@ -549,44 +595,181 @@ async function createAccountChangeFixture(): Promise<{
 	});
 	const patcher = await installPatcher(provider);
 
-	return {
-		appData,
-		client,
-		key,
-		patcher,
-		pending,
-		pendingAppId,
-		provider,
-		response: RETRO_ACHIEVEMENTS_RESPONSE,
-	};
+	await provider.getAchievements(SUPPORTED_SHORTCUT_ID);
+
+	return { appData, client, patcher, pending, provider };
 }
 
-describe("RetroAchievements account invalidation through Steam", () => {
-	it.each(["signedIn", "signedOut"] as const)(
-		"%s clears provider and Steam data and aborts the previous account's request",
-		async (status) => {
-			const {
-				appData,
-				client,
-				key,
-				patcher,
-				pending,
-				pendingAppId,
-				provider,
-				response,
-			} = await createAccountChangeFixture();
-			const mapped = await provider.getAchievements(SUPPORTED_SHORTCUT_ID);
+describe("RetroAchievements progress through Steam", () => {
+	let fixture: ProgressRefreshFixture;
 
+	beforeEach(async () => {
+		fixture = await createProgressRefreshFixture();
+	});
+
+	afterEach(() => {
+		fixture.patcher.unMount();
+		fixture.provider.unMount();
+	});
+
+	it("returns the stale summary immediately while both RPCs await one refresh", async () => {
+		const { appData, pending } = fixture;
+		const locked = { nAchieved: 0, nTotal: 1 };
+
+		expect(invoke("GetAchievements", [SUPPORTED_SHORTCUT_ID])).toMatchObject(
+			locked,
+		);
+		expect(appData.details.achievements).toBeUndefined();
+
+		// Age the provider snapshot without running the queued summary write.
+		vi.setSystemTime(Date.now() + 60_000);
+		expect(invoke("GetAchievements", [SUPPORTED_SHORTCUT_ID])).toMatchObject(
+			locked,
+		);
+		expect(invoke("GetAchievements", [SUPPORTED_SHORTCUT_ID])).toMatchObject(
+			locked,
+		);
+		await Promise.resolve();
+		expect(mocks.progress).toHaveBeenCalledTimes(2);
+
+		const legacy = invoke("GetMyAchievementsForApp", [SUPPORTED_SHORTCUT_ID]);
+		const native = requestCurrentNativeProgress();
+
+		pending.resolve(RETRO_ACHIEVEMENTS_RESPONSE);
+		await expect(legacy).resolves.toMatchObject({
+			data: { rgAchievements: [{ bAchieved: true, strID: "123" }] },
+		});
+		expect((await native).Body().achievements()[0].unlocked()).toBe(true);
+		expect(mocks.progress).toHaveBeenCalledTimes(2);
+
+		await vi.advanceTimersByTimeAsync(1);
+		expect(appData.details.achievements).toMatchObject({
+			nAchieved: 1,
+			nTotal: 1,
+		});
+	});
+
+	it("replaces summary details even when the achievement counts stay the same", async () => {
+		const { appData, pending } = fixture;
+
+		invoke("GetAchievements", [SUPPORTED_SHORTCUT_ID]);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(appData.details.achievements).toMatchObject({
+			nAchieved: 0,
+			nTotal: 1,
+			vecUnachieved: [{ strName: "Old account" }],
+		});
+
+		vi.setSystemTime(Date.now() + 60_000);
+		invoke("GetAchievements", [SUPPORTED_SHORTCUT_ID]);
+		pending.resolve({
+			...LOCKED_RETRO_ACHIEVEMENTS_RESPONSE,
+			Achievements: {
+				123: {
+					...LOCKED_RETRO_ACHIEVEMENTS_RESPONSE.Achievements[123],
+					Title: "Updated badge name",
+				},
+			},
+		});
+		await vi.advanceTimersByTimeAsync(1);
+
+		expect(appData.details.achievements).toMatchObject({
+			nAchieved: 0,
+			nTotal: 1,
+			vecUnachieved: [{ strName: "Updated badge name" }],
+		});
+	});
+
+	it("refreshes the observed native progress query without replacing other players' cached data", async () => {
+		const { client, pending } = fixture;
+		const key = CURRENT_USER_ACHIEVEMENTS_KEY;
+		const otherUserKey = [
+			"achievements",
+			SUPPORTED_SHORTCUT_ID,
+			"user_achievements",
+			"76561198000000001",
+		];
+		const unsupportedKey = [
+			"achievements",
+			UNSUPPORTED_SHORTCUT_ID,
+			"user_achievements",
+			ACTIVITY_STEAM_ID,
+		];
+		const locked = { achievements: [{ unlocked: false }] };
+		const unlocked = { achievements: [{ unlocked: true }] };
+
+		client.setQueryData(key, locked);
+		client.setQueryData(otherUserKey, locked);
+		client.setQueryData(unsupportedKey, locked);
+		vi.setSystemTime(Date.now() + 60_000);
+
+		const refetch = async () => {
+			const response = await requestCurrentNativeProgress();
+
+			return {
+				achievements: response
+					.Body()
+					.achievements()
+					.map((achievement) => ({
+						unlocked: achievement.unlocked(),
+					})),
+			};
+		};
+
+		client.observeQuery(otherUserKey, async () => unlocked);
+		client.observeQuery(unsupportedKey, async () => unlocked);
+		client.observeQuery(key, refetch);
+
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(mocks.progress).toHaveBeenCalledTimes(2);
+		expect(client.getQueryData(key)).toEqual(locked);
+
+		pending.resolve(RETRO_ACHIEVEMENTS_RESPONSE);
+		await vi.waitFor(() => expect(client.getQueryData(key)).toEqual(unlocked));
+		expect(client.getQueryData(otherUserKey)).toEqual(locked);
+		expect(client.getQueryData(unsupportedKey)).toEqual(locked);
+
+		client.setQueryData(key, locked);
+		client.observeQuery(key, refetch);
+		await vi.waitFor(() => expect(client.getQueryData(key)).toEqual(unlocked));
+		expect(mocks.progress).toHaveBeenCalledTimes(2);
+	});
+
+	it("clears observed cached progress on account change before a queued refetch can run", async () => {
+		const { client } = fixture;
+		const key = CURRENT_USER_ACHIEVEMENTS_KEY;
+
+		client.setQueryData(key, { achievements: [{ unlocked: false }] });
+		client.observeQuery(key, async () => ({
+			achievements: [{ unlocked: true }],
+		}));
+		mocks.authorizationChanged?.(SIGNED_OUT_STATE);
+
+		expect(client.getQueryData(key)).toBeUndefined();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(client.getQueryData(key)).toBeUndefined();
+	});
+
+	it.each(["signedIn", "signedOut"] as const)(
+		"%s clears provider and Steam data and aborts the previous account's refresh",
+		async (status) => {
+			const { appData, client, pending, provider } = fixture;
+			const key = CURRENT_USER_ACHIEVEMENTS_KEY;
+
+			client.setQueryData(key, { achievements: [{ unlocked: false }] });
 			invoke("GetAchievements", [SUPPORTED_SHORTCUT_ID]);
 			await vi.advanceTimersByTimeAsync(1);
-			expect(appData.details.achievements).toBe(mapped?.details);
-			const request = invoke("GetGameAchievements", [
-				undefined,
-				{ appid: pendingAppId },
-			]);
+			expect(appData.details.achievements).toMatchObject({
+				nAchieved: 0,
+				nTotal: 1,
+			});
+
+			vi.setSystemTime(Date.now() + 60_000);
+			const request = requestCurrentNativeProgress();
 
 			await Promise.resolve();
-			expect(mocks.progress).toHaveBeenCalledWith(`/roms/${pendingAppId}.iso`);
+			expect(mocks.progress).toHaveBeenCalledTimes(2);
 			mocks.authorizationChanged?.({ ...SIGNED_OUT_STATE, status });
 
 			expect(provider.getCached(SUPPORTED_SHORTCUT_ID)).toBeUndefined();
@@ -594,22 +777,21 @@ describe("RetroAchievements account invalidation through Steam", () => {
 			expect(client.getQueryData(key)).toBeUndefined();
 
 			const newResponse = {
-				...response,
+				...LOCKED_RETRO_ACHIEVEMENTS_RESPONSE,
 				Achievements: {
 					123: {
-						...response.Achievements[123],
-						DateEarned: undefined,
+						...LOCKED_RETRO_ACHIEVEMENTS_RESPONSE.Achievements[123],
 						Title: "New account",
 					},
 				},
 			};
 
 			mocks.progress.mockResolvedValue(newResponse);
-			const current = await provider.getAchievements(pendingAppId);
+			const current = await provider.getAchievements(SUPPORTED_SHORTCUT_ID);
 
-			pending.resolve(response);
+			pending.resolve(RETRO_ACHIEVEMENTS_RESPONSE);
 			await expect(request).rejects.toMatchObject({ name: "AbortError" });
-			expect(provider.getCached(pendingAppId)).toBe(current);
+			expect(provider.getCached(SUPPORTED_SHORTCUT_ID)).toBe(current);
 			expect(current?.platformAchievements[0]).toMatchObject({
 				achieved: false,
 				name: "New account",
@@ -617,8 +799,6 @@ describe("RetroAchievements account invalidation through Steam", () => {
 
 			await vi.advanceTimersByTimeAsync(1);
 			expect(appData.details.achievements).toBeUndefined();
-			patcher.unMount();
-			provider.unMount();
 		},
 	);
 });
@@ -745,12 +925,7 @@ describe("SteamYourStuffAchievementsPatcher native Your Stuff queries", () => {
 
 	it("resets managed query data on account change without clearing unrelated query data", async () => {
 		const client = createClient();
-		const managedKey = [
-			"achievements",
-			SUPPORTED_SHORTCUT_ID,
-			"user_achievements",
-			ACTIVITY_STEAM_ID,
-		];
+		const managedKey = CURRENT_USER_ACHIEVEMENTS_KEY;
 		const unrelatedAppKey = [
 			"achievements",
 			UNSUPPORTED_SHORTCUT_ID,

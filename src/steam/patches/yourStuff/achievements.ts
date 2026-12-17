@@ -67,18 +67,8 @@ type NativeSchemaQueryKey = [
 const BASE_ACHIEVEMENT_GROUP_ID = 0;
 const NATIVE_ACHIEVEMENTS_QUERY_KEY = "achievements";
 const NATIVE_SCHEMA_QUERY_KEY_LENGTH = 3;
-
-function isAlreadyInjected(
-	current: AppAchievements | undefined,
-	data: AppAchievements,
-): boolean {
-	return (
-		!isNil(current?.vecHighlight) &&
-		current.nAchieved === data.nAchieved &&
-		current.nTotal === data.nTotal &&
-		current.vecHighlight[0]?.strID === data.vecHighlight[0]?.strID
-	);
-}
+const NATIVE_USER_QUERY_KEY_LENGTH = 4;
+const REVALIDATE_STALE_PROGRESS = { revalidateIfStale: true };
 
 /**
  * Supplies provider achievements to each of Steam's achievement views.
@@ -257,31 +247,28 @@ export class SteamYourStuffAchievementsPatcher {
 				const cached = this.provider.getCached(appId);
 				const fromStore = store.GetAppData(appId)?.details?.achievements;
 
-				if (!cached) {
-					if (this.provider.shouldFetch(appId)) {
-						this.ensureAchievements(store, appId).catch((error: unknown) => {
-							if (!this.scope.signal.aborted) {
-								logger.error(
-									`[Achievements] Failed to load app ${appId}`,
-									error,
-								);
-							}
-						});
-					}
+				if (this.provider.shouldFetch(appId)) {
+					this.ensureAchievements(store, appId).catch((error: unknown) => {
+						if (!this.scope.signal.aborted) {
+							logger.error(`[Achievements] Failed to load app ${appId}`, error);
+						}
+					});
+				}
 
+				if (!cached) {
 					return fromStore &&
 						this.injectedAchievementsByAppId.get(appId) === fromStore
 						? fromStore
 						: createEmptyAchievements();
 				}
 
-				if (fromStore && isAlreadyInjected(fromStore, cached.details)) {
+				if (fromStore === cached.details) {
 					this.injectedAchievementsByAppId.set(appId, fromStore);
 
 					return fromStore;
 				}
 
-				this.scheduleInject(store, appId, cached.details);
+				this.scheduleInject(store, appId);
 
 				return cached.details;
 			}),
@@ -448,7 +435,10 @@ export class SteamYourStuffAchievementsPatcher {
 		appId: number,
 	): Promise<PlatformAchievement[]> {
 		const generation = this.provider.invalidationVersion;
-		const mapped = await this.provider.getAchievements(appId);
+		const mapped = await this.provider.getAchievements(
+			appId,
+			REVALIDATE_STALE_PROGRESS,
+		);
 
 		this.scope.signal.throwIfAborted();
 
@@ -499,14 +489,25 @@ export class SteamYourStuffAchievementsPatcher {
 	 * Only legacy `schema` entries for intercepted apps are changed. Comparing
 	 * URLs before `setQueryData` stops its cache notification from repeating
 	 * the write. Newer `schema_v2` entries are only shown to the artwork probe.
+	 *
+	 * A cached current-player query can also mount without running its RPC.
 	 */
-	private subscribeNativeSchemas(client: SteamQueryClient): void {
+	private subscribeNativeAchievementQueries(client: SteamQueryClient): void {
 		this.scope.addDisposer(
 			client.getQueryCache().subscribe((event) => {
+				if (this.scope.signal.aborted) {
+					return;
+				}
+
+				if (event.type === "observerAdded" && this.artwork) {
+					this.refreshObservedNativeProgress(client, event.query);
+
+					return;
+				}
+
 				const key = event.query.queryKey;
 
 				if (
-					this.scope.signal.aborted ||
 					event.type !== "updated" ||
 					event.action?.type !== "success" ||
 					!this.isManagedSchemaKey(key)
@@ -588,6 +589,58 @@ export class SteamYourStuffAchievementsPatcher {
 		);
 	}
 
+	private refreshObservedNativeProgress(
+		client: SteamQueryClient,
+		query: QueryCacheEntry,
+	): void {
+		const key = query.queryKey;
+
+		if (
+			key?.length !== NATIVE_USER_QUERY_KEY_LENGTH ||
+			key[0] !== NATIVE_ACHIEVEMENTS_QUERY_KEY ||
+			key[2] !== "user_achievements"
+		) {
+			return;
+		}
+
+		const [, appId, , steamId] = key;
+
+		if (
+			!isPositiveSafeInteger(appId) ||
+			typeof steamId !== "string" ||
+			steamId.length === 0 ||
+			!isSupportedShortcut(this.games, appId) ||
+			steamId !== App.getCurrentUserIdAsU64()
+		) {
+			return;
+		}
+
+		this.nativeQueryAppIds.add(appId);
+
+		if (client.getQueryData(key) === undefined) {
+			return;
+		}
+
+		const generation = this.provider.invalidationVersion;
+
+		// Let Steam make its mount fetch decision first; don't cancel that fetch.
+		queueMicrotask(() => {
+			if (
+				this.scope.signal.aborted ||
+				generation !== this.provider.invalidationVersion ||
+				!isSupportedShortcut(this.games, appId) ||
+				steamId !== App.getCurrentUserIdAsU64()
+			) {
+				return;
+			}
+
+			client.invalidateQueries(
+				{ predicate: (candidate) => candidate === query },
+				{ cancelRefetch: false },
+			);
+		});
+	}
+
 	private isManagedSchemaKey(key?: unknown[]): key is NativeSchemaQueryKey {
 		return (
 			key?.length === NATIVE_SCHEMA_QUERY_KEY_LENGTH &&
@@ -605,7 +658,7 @@ export class SteamYourStuffAchievementsPatcher {
 
 			if (client) {
 				this.nativeQueryClient = client;
-				this.subscribeNativeSchemas(client);
+				this.subscribeNativeAchievementQueries(client);
 			}
 
 			this.artwork?.queryCacheChecked(client !== undefined);
@@ -702,27 +755,26 @@ export class SteamYourStuffAchievementsPatcher {
 		appId: number,
 	): Promise<void> {
 		const generation = this.provider.invalidationVersion;
-		const data = await this.provider.getAchievements(appId);
+		const data = await this.provider.getAchievements(
+			appId,
+			REVALIDATE_STALE_PROGRESS,
+		);
 
 		if (!data || generation !== this.provider.invalidationVersion) {
 			return;
 		}
 
-		this.scheduleInject(store, appId, data.details);
+		this.scheduleInject(store, appId);
 	}
 
 	/**
 	 * Writes the summary on the next tick, outside `GetAchievements`.
 	 *
-	 * Reads for the same app share one pending timer. The callback looks up
-	 * the current app data again because Steam may have replaced `details`
-	 * while it waited. Logout or a provider account change cancels the write.
+	 * Reads for the same app share one pending timer. Use the latest provider
+	 * snapshot and Steam app data when the timer runs. Logout or a provider
+	 * account change cancels the write.
 	 */
-	private scheduleInject(
-		store: AppDetailsStoreLike,
-		appId: number,
-		data: AppAchievements,
-	): void {
+	private scheduleInject(store: AppDetailsStoreLike, appId: number): void {
 		if (this.scope.signal.aborted || this.injectScheduled.has(appId)) {
 			return;
 		}
@@ -743,7 +795,11 @@ export class SteamYourStuffAchievementsPatcher {
 				return;
 			}
 
-			this.inject(store, appId, data);
+			const data = this.provider.getCached(appId)?.details;
+
+			if (data) {
+				this.inject(store, appId, data);
+			}
 		}, 0);
 	}
 
@@ -786,10 +842,8 @@ export class SteamYourStuffAchievementsPatcher {
 
 		const current = appData.details?.achievements;
 
-		if (isAlreadyInjected(current, data)) {
-			if (current) {
-				this.injectedAchievementsByAppId.set(appId, current);
-			}
+		if (current === data) {
+			this.injectedAchievementsByAppId.set(appId, data);
 
 			return;
 		}

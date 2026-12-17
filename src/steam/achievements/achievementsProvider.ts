@@ -15,6 +15,10 @@ export type MappedAchievements = {
 	rgAchievements: AppAchievement[];
 };
 
+type CachedAchievements = { data: MappedAchievements; fetchedAt: number };
+
+const PROGRESS_FRESHNESS_MS = 60_000;
+
 /** Steam shows at most three highlighted achievements per app. */
 const HIGHLIGHT_COUNT = 3;
 
@@ -27,7 +31,7 @@ export abstract class AchievementsProvider {
 	private generation = 0;
 	private readonly invalidationListeners = new Set<() => void>();
 
-	private readonly cacheByAppId = new Map<number, MappedAchievements>();
+	private readonly cacheByAppId = new Map<number, CachedAchievements>();
 	private readonly failedAtByAppId = new Map<number, number>();
 	private readonly fetchByAppId = new Map<
 		number,
@@ -72,23 +76,23 @@ export abstract class AchievementsProvider {
 	}
 
 	getCached(appId: number): MappedAchievements | undefined {
-		return this.cacheByAppId.get(appId);
+		return this.cacheByAppId.get(appId)?.data;
 	}
 
+	/** Whether a view can start a refresh rather than use cached or pending progress. */
 	shouldFetch(appId: number): boolean {
-		if (
-			this.disposed ||
-			this.cacheByAppId.has(appId) ||
-			this.fetchByAppId.has(appId)
-		) {
+		if (this.disposed || this.fetchByAppId.has(appId)) {
 			return false;
 		}
 
-		return !this.isInFailureBackoff(appId);
+		const cached = this.cacheByAppId.get(appId);
+
+		return !(cached && this.isFresh(cached)) && !this.isInFailureBackoff(appId);
 	}
 
 	async getAchievements(
 		appId: number,
+		{ revalidateIfStale = false }: { revalidateIfStale?: boolean } = {},
 	): Promise<MappedAchievements | undefined> {
 		if (this.disposed) {
 			return undefined;
@@ -97,15 +101,15 @@ export abstract class AchievementsProvider {
 		const generation = this.generation;
 		const cached = this.cacheByAppId.get(appId);
 
-		if (cached) {
-			return cached;
+		if (cached && (!revalidateIfStale || this.isFresh(cached))) {
+			return cached.data;
 		}
 
 		let fetchPromise = this.fetchByAppId.get(appId);
 
 		if (isNil(fetchPromise)) {
 			if (this.isInFailureBackoff(appId)) {
-				return undefined;
+				return cached?.data;
 			}
 
 			fetchPromise = this.load(appId, generation).finally(() => {
@@ -121,12 +125,16 @@ export abstract class AchievementsProvider {
 
 		return this.disposed || generation !== this.generation
 			? undefined
-			: achievements;
+			: (achievements ?? this.getCached(appId));
 	}
 
 	/** Ends this provider's lifetime; the next session needs a fresh instance. */
 	unMount(): void {
 		this.scope.unMount();
+	}
+
+	private isFresh(entry: CachedAchievements): boolean {
+		return Date.now() - entry.fetchedAt < PROGRESS_FRESHNESS_MS;
 	}
 
 	private isInFailureBackoff(appId: number): boolean {
@@ -168,7 +176,7 @@ export abstract class AchievementsProvider {
 
 			const mapped = this.mapToSteam(list);
 
-			this.cacheByAppId.set(appId, mapped);
+			this.cacheByAppId.set(appId, { data: mapped, fetchedAt: Date.now() });
 			this.failedAtByAppId.delete(appId);
 
 			return mapped;

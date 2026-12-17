@@ -28,9 +28,10 @@ export type SteamQueryClient = {
 	) => unknown;
 	getQueryCache: () => SteamQueryCache;
 	getQueryData: (key: readonly unknown[]) => unknown;
-	invalidateQueries: (options: {
-		predicate: (query: QueryCacheEntry) => boolean;
-	}) => unknown;
+	invalidateQueries: (
+		filter: { predicate: (query: QueryCacheEntry) => boolean },
+		options?: { cancelRefetch?: boolean },
+	) => unknown;
 	removeQueries: (filter: ExactQueryFilter) => void;
 	resetQueries: (options: {
 		predicate: (query: QueryCacheEntry) => boolean;

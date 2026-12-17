@@ -52,7 +52,7 @@ Install an `Activity.zip` release package through Decky Loader's manual ZIP inst
 3. Approve the Deck using your Activity account.
 4. Open a supported non-Steam game's page to use the integrated activity features.
 
-Use an Activity account linked to the current Steam user to post comments. RetroAchievements progress requires RetroAchievements credentials in the Activity session.
+Use an Activity account linked to the current Steam user to post comments. RetroAchievements progress requires RetroAchievements credentials in the Activity session. Reopen **Your Stuff** or the detailed achievements view to refresh progress that was last loaded at least a minute ago.
 
 PlayTime sharing requires the PlayTime Decky plugin and is off until you opt in. Choose **Yes** during sign-in setup, or enable **Status → PlayTime integration** in Activity's Quick Access Menu settings. This control is only shown while signed in to Activity. Signing out preserves your saved choice, but hides the control and stops PlayTime uploads, including intervals still waiting for game recognition.
 

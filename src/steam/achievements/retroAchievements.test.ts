@@ -56,6 +56,8 @@ const SIGNED_IN: DeviceAuthorizationState = {
 	verificationUriComplete: "",
 };
 
+const VIEW_READ = { revalidateIfStale: true };
+
 const response = {
 	Title: "A game",
 	NumDistinctPlayers: 2,
@@ -72,11 +74,142 @@ const response = {
 	},
 };
 
+const lockedResponse = {
+	...response,
+	Achievements: {
+		123: { ...response.Achievements[123], DateEarned: undefined },
+	},
+};
+
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.authorizationChanged = undefined;
 	mocks.progress.mockReset();
 	mocks.progress.mockResolvedValue(response);
+});
+
+describe("RetroAchievements progress freshness", () => {
+	it("shares a stale refresh without refreshing metadata-only reads", async () => {
+		vi.useFakeTimers();
+		const now = Date.now();
+		const refreshed = Promise.withResolvers<unknown>();
+
+		mocks.progress
+			.mockResolvedValueOnce(lockedResponse)
+			.mockReturnValueOnce(refreshed.promise);
+
+		const provider = new RetroAchievements({
+			get: async (appId) => Game.launching(appId, "/roms/current.iso"),
+		});
+
+		try {
+			const initial = await provider.getAchievements(SHORTCUT_WITH_PATH);
+
+			expect(initial?.details).toMatchObject({ nAchieved: 0, nTotal: 1 });
+
+			vi.setSystemTime(now + 59_999);
+			const fresh = await provider.getAchievements(
+				SHORTCUT_WITH_PATH,
+				VIEW_READ,
+			);
+
+			expect(fresh?.details.nAchieved).toBe(0);
+			expect(mocks.progress).toHaveBeenCalledTimes(1);
+
+			vi.setSystemTime(now + 60_000);
+			const metadata = await provider.getAchievements(SHORTCUT_WITH_PATH);
+
+			expect(metadata?.details.nAchieved).toBe(0);
+			expect(mocks.progress).toHaveBeenCalledTimes(1);
+
+			const first = provider.getAchievements(SHORTCUT_WITH_PATH, VIEW_READ);
+			const second = provider.getAchievements(SHORTCUT_WITH_PATH, VIEW_READ);
+
+			await Promise.resolve();
+			expect(mocks.progress).toHaveBeenCalledTimes(2);
+
+			// Freshness starts when the response arrives, not when the refresh starts.
+			vi.setSystemTime(now + 120_000);
+			refreshed.resolve(response);
+			expect((await first)?.details.nAchieved).toBe(1);
+			expect((await second)?.details.nAchieved).toBe(1);
+
+			const latest = await provider.getAchievements(
+				SHORTCUT_WITH_PATH,
+				VIEW_READ,
+			);
+
+			expect(latest?.details.nAchieved).toBe(1);
+			expect(mocks.progress).toHaveBeenCalledTimes(2);
+		} finally {
+			provider.unMount();
+			vi.useRealTimers();
+		}
+	});
+
+	it.each([
+		{
+			failure: "returns unavailable data",
+			reload: () => Promise.resolve(undefined),
+			retry: { ...response, Achievements: {} },
+			expected: { nAchieved: 0, nTotal: 0 },
+		},
+		{
+			failure: "rejects",
+			reload: () => Promise.reject(new Error("RA is unavailable")),
+			retry: response,
+			expected: { nAchieved: 1, nTotal: 1 },
+		},
+	])(
+		"retains stale progress and backs off when a refresh $failure",
+		async ({ reload, retry, expected }) => {
+			vi.useFakeTimers();
+			const now = Date.now();
+
+			mocks.progress
+				.mockResolvedValueOnce(lockedResponse)
+				.mockImplementationOnce(reload)
+				.mockResolvedValueOnce(retry);
+
+			const provider = new RetroAchievements({
+				get: async (appId) => Game.launching(appId, "/roms/current.iso"),
+			});
+
+			try {
+				await provider.getAchievements(SHORTCUT_WITH_PATH);
+				vi.setSystemTime(now + 90_000);
+
+				const failed = await provider.getAchievements(
+					SHORTCUT_WITH_PATH,
+					VIEW_READ,
+				);
+
+				expect(failed?.details).toMatchObject({ nAchieved: 0, nTotal: 1 });
+				expect(mocks.progress).toHaveBeenCalledTimes(2);
+
+				vi.setSystemTime(now + 149_999);
+				const backedOff = await provider.getAchievements(
+					SHORTCUT_WITH_PATH,
+					VIEW_READ,
+				);
+
+				expect(backedOff?.details).toMatchObject({ nAchieved: 0, nTotal: 1 });
+				expect(mocks.progress).toHaveBeenCalledTimes(2);
+
+				vi.setSystemTime(now + 150_000);
+				const recovered = await provider.getAchievements(
+					SHORTCUT_WITH_PATH,
+					VIEW_READ,
+				);
+
+				expect(recovered?.details).toMatchObject(expected);
+				expect(mocks.progress).toHaveBeenCalledTimes(3);
+			} finally {
+				provider.unMount();
+				vi.useRealTimers();
+			}
+		},
+	);
 });
 
 describe("RetroAchievements game discovery", () => {
