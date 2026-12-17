@@ -1,6 +1,7 @@
 """Blocking JSON-over-HTTP helper shared by backend integrations."""
 
 import json
+import re
 import ssl
 from http.client import HTTPException
 from ipaddress import IPv6Address
@@ -29,6 +30,8 @@ MAX_RETRY_AFTER_SECONDS = 24 * 60 * 60
 MAX_LOGGED_BODY_CHARACTERS = 1000
 USER_AGENT = f"ActivityDecky/{decky.DECKY_PLUGIN_VERSION} (Linux)"
 SYSTEM_CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
+# RFC 6750 b64token grammar.
+_BEARER_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]+=*")
 _PROTECTED_TRANSPORT_FAILURE = "%s failed (HTTP -; request id -)"
 
 
@@ -271,7 +274,9 @@ def request_json_status(
     operation = f"{method} {host or ''}{parts.path}"
     origin = _https_origin(parts) if protected else None
 
-    if protected and origin is None:
+    if (protected and origin is None) or (
+        bearer_token is not None and _BEARER_TOKEN.fullmatch(bearer_token) is None
+    ):
         decky.logger.error(_PROTECTED_TRANSPORT_FAILURE, operation)
 
         return None

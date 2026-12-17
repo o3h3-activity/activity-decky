@@ -266,6 +266,21 @@ class HttpClientTests(unittest.TestCase):
                     [f"{operation} failed (HTTP -; request id -)"],
                 )
 
+    def test_malformed_bearer_token_is_not_dispatched_or_logged(self) -> None:
+        """Reject values outside the bearer syntax without exposing them."""
+        for token in ("", f"{_BEARER} ", f"{_BEARER}\n", f"{_BEARER}€"):
+            with (
+                self.subTest(),
+                _stub_http((200, b"{}", {})) as sent,
+                self.assertLogs(decky.logger, level="DEBUG") as logs,
+            ):
+                self.assertIsNone(
+                    http_client.request_json_status(_PROFILE_URL, bearer_token=token)
+                )
+
+                self.assertEqual(sent, [])
+                self.assertNotIn(_BEARER, "\n".join(logs.output))
+
     def test_bearer_transport_failure_does_not_log_exception_details(self) -> None:
         """Keep transport and protocol exception details out of formatted logs."""
         url = f"{_PROFILE_URL}?y=private-query#private-fragment"
