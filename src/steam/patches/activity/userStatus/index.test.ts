@@ -1,17 +1,17 @@
-import type { getActivityUser } from "@api/account";
 import type { deleteComment, postComment } from "@api/activity";
 import type { ApiResult } from "@api/rpc/result";
 import { type callOriginal, findVar, type replacePatch } from "@decky/ui";
-import type { EResult } from "@decky/ui/dist/globals/steam-client/shared";
+import { EResult } from "@decky/ui/dist/globals/steam-client/shared";
 import { afterPatch } from "@decky/ui/dist/utils/patcher.js";
 import type { Games } from "@steam/games";
 import { GameRelease } from "@steam/games/game";
+import type { RpcResponse } from "@steam/patches/rpcResponse";
 import type { AppActivityStore } from "@steam/proxy/appActivityStore";
 import type { AppStore } from "@steam/proxy/appStore";
 import type { PlayerService } from "@steam/proxy/playerService";
 import { steamIntegrationStore } from "@stores/steamIntegration";
 import { startTestIntegrationSession } from "@stores/steamIntegration.testing";
-import type { showErrorToast } from "@ui/toasts";
+import { showErrorToast } from "@ui/toasts";
 import type logger from "@utils/logger";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -66,10 +66,6 @@ const mocks = vi.hoisted(() => {
 	};
 });
 
-vi.mock(import("@api/account"), () => ({
-	getActivityUser: vi.fn<typeof getActivityUser>(),
-}));
-
 vi.mock(import("@api/activity"), () => ({
 	deleteComment: mocks.deleteComment,
 	postComment: mocks.postComment,
@@ -109,7 +105,7 @@ vi.mock(
 
 vi.mock(
 	import("@decky/ui/dist/globals/steam-client/shared"),
-	() => ({ EResult: { OK: 1 } }) as unknown as SharedModule,
+	() => ({ EResult: { Fail: 2, OK: 1 } }) as unknown as SharedModule,
 );
 
 vi.mock(
@@ -153,6 +149,7 @@ vi.mock(
 import { UserStatusPatcher } from ".";
 
 const APP_ID = 123;
+const STEAM_ID = "76561198000000000";
 
 beforeEach(() => {
 	vi.clearAllMocks();
@@ -275,6 +272,61 @@ describe("UserStatusPatcher", () => {
 		expect(result).toBe(mocks.callOriginal);
 		expect(mocks.postComment).not.toHaveBeenCalled();
 		patcher.unMount();
+	});
+
+	it("sends the current Steam ID and reports an Activity account mismatch", async ({
+		onTestFinished,
+	}) => {
+		mocks.isSupported.mockReturnValueOnce(true);
+		mocks.getCurrentUserSteamId.mockReturnValueOnce(STEAM_ID);
+
+		mocks.getRelease.mockResolvedValue(
+			GameRelease.fromAnswer({
+				appId: APP_ID,
+				gameId: "game",
+				releaseId: "release",
+				releaseRevisionId: "revision",
+			}),
+		);
+
+		mocks.postComment.mockResolvedValueOnce({
+			error: "accountMismatch",
+			ok: false,
+			status: 0,
+		});
+
+		const patcher = new UserStatusPatcher({
+			getRelease: mocks.getRelease,
+			isSupported: mocks.isSupported,
+		} as unknown as Games);
+
+		onTestFinished(() => patcher.unMount());
+
+		const postStatus = await vi.waitUntil(() =>
+			mocks.callbacks.get("PostStatusToFriends"),
+		);
+
+		const result = (await postStatus([
+			undefined,
+			{
+				Body() {
+					return { appid: () => APP_ID, status_text: () => "Hello" };
+				},
+			},
+		])) as RpcResponse<unknown>;
+
+		expect(mocks.postComment).toHaveBeenCalledExactlyOnceWith(
+			"game",
+			"release",
+			"revision",
+			"Hello",
+			STEAM_ID,
+		);
+
+		expect(result.GetEResult()).toBe(EResult.Fail);
+		expect(showErrorToast).toHaveBeenCalledExactlyOnceWith(
+			"Your Activity account is linked to a different Steam account.",
+		);
 	});
 
 	it("does not delete a shortcut comment whose Activity release is unpublished", async () => {

@@ -71,6 +71,7 @@ export type RpcContract = {
 			releaseId: string,
 			releaseRevisionId: string,
 			body: string,
+			steamId: string,
 		],
 		ApiResult
 	>;

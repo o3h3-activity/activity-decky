@@ -6,6 +6,7 @@ export type ApiErrorCode =
 	| "invalidRequest"
 	| "invalidResponse"
 	| "notSignedIn"
+	| "sessionChanged"
 	| "sharingDisabled"
 	| "unauthorized"
 	| "unreachable";

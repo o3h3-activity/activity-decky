@@ -135,11 +135,16 @@ class Plugin:
         return await self.backend.activity.get_recent_playtime()
 
     async def post_comment(
-        self, game_id: str, release_id: str, release_revision_id: str, body: str
+        self,
+        game_id: str,
+        release_id: str,
+        release_revision_id: str,
+        body: str,
+        steam_id: str,
     ) -> ApiResult:
         """Create a native Activity comment for one recognised release revision."""
         return await self.backend.activity.post_comment(
-            game_id, release_id, release_revision_id, body
+            game_id, release_id, release_revision_id, body, steam_id
         )
 
     async def delete_comment(

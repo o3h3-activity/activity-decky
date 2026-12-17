@@ -1,4 +1,3 @@
-import { getActivityUser } from "@api/account";
 import { deleteComment, postComment } from "@api/activity";
 import { type ApiErrorCode, isSignInError } from "@api/rpc/result";
 import { callOriginal, replacePatch } from "@decky/ui";
@@ -21,7 +20,6 @@ import type { SteamPlayerService } from "@typings/playerService";
 import { showErrorToast } from "@ui/toasts";
 import { isObjectLike } from "@utils/isObjectLike";
 import logger from "@utils/logger";
-import { isNil } from "es-toolkit";
 import { UserStatusDeleteConfirmationModalPatcher } from "./deleteConfirmationModalPatcher";
 import {
 	describeStatusMutationFailure,
@@ -329,26 +327,15 @@ export class UserStatusPatcher {
 			return this.failMutation("post", { appId });
 		}
 
+		const steamId = currentSteamId.toString();
+
 		try {
-			const activityUser = await getActivityUser();
-
-			if (
-				activityUser &&
-				!isNil(activityUser.steamId) &&
-				activityUser.steamId !== currentSteamId.toString()
-			) {
-				showErrorToast(
-					"Your Activity account is linked to a different Steam account.",
-				);
-
-				return failedMutationResponse;
-			}
-
 			const result = await postComment(
 				release.gameId,
 				release.releaseId,
 				release.revisionId,
 				statusText,
+				steamId,
 			);
 
 			if (!result.ok) {
@@ -363,7 +350,7 @@ export class UserStatusPatcher {
 
 			let postId = comment.createdAt.toString();
 
-			while (this.registry.get(currentSteamId.toString(), postId)) {
+			while (this.registry.get(steamId, postId)) {
 				postId = (Number(postId) + 1).toString();
 			}
 
@@ -374,7 +361,7 @@ export class UserStatusPatcher {
 				ownedByCurrentUser: true,
 				postId,
 				statusText: comment.statusText,
-				steamId: currentSteamId.toString(),
+				steamId,
 			});
 
 			return successfulMutationResponse;

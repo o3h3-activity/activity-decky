@@ -7,6 +7,10 @@ export function describeStatusMutationFailure(
 	mutation: StatusMutation,
 	error?: ApiErrorCode,
 ): string {
+	if (mutation === "post" && error === "accountMismatch") {
+		return "Your Activity account is linked to a different Steam account.";
+	}
+
 	return error === "unreachable"
 		? "Could not reach the Activity API."
 		: `Could not ${mutation} your comment.`;

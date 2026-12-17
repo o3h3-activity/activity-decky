@@ -7,6 +7,7 @@ type ApiErrorCode = Literal[
     "accountMismatch",
     "invalidRequest",
     "notSignedIn",
+    "sessionChanged",
     "unreachable",
     "deliveryUnknown",
     "sharingDisabled",

@@ -3,41 +3,45 @@
 import asyncio
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
-from backend_support import BackendTestCase, decky, make_authorization
+from backend_support import BackendTestCase, activity_main
 
 from activity_backend.infrastructure import activity_transport as activity_api
-from activity_backend.modules.activity import api as activity_proxy
-from activity_backend.modules.activity.adapters.activity_api import ActivityApiEndpoint
 from activity_backend.modules.authorization.adapters import token_store
 from activity_backend.shared import HttpJsonResponse
+
+_COMMENT_RELEASE_IDS = (
+    "11111111-1234-4abc-8def-0123456789ab",
+    "0f1e2d3c-1234-4abc-8def-0123456789ab",
+    "a0b1c2d3-1234-4abc-8def-0123456789ab",
+)
+
+_STEAM_ID = "76561198000000000"
+_OTHER_STEAM_ID = "76561198000000001"
+_FUTURE_EXPIRY = "2999-10-27T00:00:00+00:00"
+_PROFILE_URL = "https://activity.o3h3.com/api/v1/me"
 
 
 class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
     """Verify production comments and comment-mutation RPCs."""
 
     def setUp(self) -> None:
-        """Build the proxy with isolated settings and session-ending callback."""
+        """Build the real plugin with an isolated saved session."""
         super().setUp()
 
-        self.api = activity_api.ActivityApiClient("https://activity.o3h3.com/api")
         self.token = "saved-token"
 
         self.settings().update(
             {
                 token_store.ACCESS_TOKEN_SETTING: self.token,
-                token_store.ACCESS_TOKEN_EXPIRES_AT_SETTING: (
-                    "2999-10-27T00:00:00+00:00"
-                ),
+                token_store.ACCESS_TOKEN_EXPIRES_AT_SETTING: _FUTURE_EXPIRY,
             }
         )
 
-        self.authorization = make_authorization(self.settings())
-
-        self.proxy = activity_proxy.ActivityProxy(
-            ActivityApiEndpoint(self.api), self.authorization, decky.logger
-        )
+        self.plugin = activity_main.Plugin()
+        self.authorization = self.plugin.backend.authorization
+        self.proxy = self.plugin.backend.activity
 
     @staticmethod
     def _response(status: int, body: object) -> HttpJsonResponse:
@@ -152,31 +156,219 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
         request.assert_not_called()
 
     async def test_post_comment_sends_steam_bbcode_body(self) -> None:
-        """Address the release version in the route and send only comment content."""
-        game_id = "11111111-1234-4abc-8def-0123456789ab"
-        release_id = "0f1e2d3c-1234-4abc-8def-0123456789ab"
-        revision_id = "a0b1c2d3-1234-4abc-8def-0123456789ab"
+        """Verify the linked account, then send only comment content."""
+        game_id, release_id, revision_id = _COMMENT_RELEASE_IDS
 
         with patch.object(
             activity_api,
             "request_json_status",
-            return_value=self._response(201, {"id": "comment"}),
+            side_effect=[
+                self._response(
+                    200, {"nickname": "Player", "avatarUrl": None, "steamId": _STEAM_ID}
+                ),
+                self._response(201, {"id": "comment"}),
+            ],
         ) as request:
-            result = await self.proxy.post_comment(
-                game_id, release_id, revision_id, " hello "
+            result = await self.plugin.post_comment(
+                game_id, release_id, revision_id, " hello ", _STEAM_ID
             )
 
         self.assertEqual(result, {"ok": True, "data": {"id": "comment"}})
 
-        request.assert_called_once_with(
-            f"https://activity.o3h3.com/api/v1/games/{game_id}/releases/{release_id}/versions/{revision_id}/comments",
-            method="POST",
-            body={
-                "body": " hello ",
-                "bodyFormat": "steam-bbcode",
-            },
-            bearer_token=self.token,
+        self.assertEqual(
+            request.call_args_list,
+            [
+                call(_PROFILE_URL, method="GET", body=None, bearer_token=self.token),
+                call(
+                    f"https://activity.o3h3.com/api/v1/games/{game_id}/releases/{release_id}/versions/{revision_id}/comments",
+                    method="POST",
+                    body={"body": " hello ", "bodyFormat": "steam-bbcode"},
+                    bearer_token=self.token,
+                ),
+            ],
         )
+
+    async def test_post_comment_rejects_unverified_accounts(self) -> None:
+        """An unavailable or invalid linked account never authorizes a POST."""
+        profile = {"nickname": "Player", "avatarUrl": None}
+
+        for response in (
+            None,
+            self._response(404, None),
+            self._response(200, []),
+            self._response(200, profile),
+            self._response(200, {**profile, "steamId": None}),
+            self._response(200, {**profile, "steamId": ""}),
+            self._response(200, {**profile, "steamId": "not-a-steam-id"}),
+            self._response(200, {**profile, "steamId": f"0{_STEAM_ID}"}),
+            self._response(200, {**profile, "steamId": f"{_STEAM_ID} "}),
+        ):
+            with (
+                self.subTest(response=response),
+                patch.object(
+                    activity_api, "request_json_status", return_value=response
+                ) as request,
+            ):
+                self.assertEqual(
+                    await self.plugin.post_comment(
+                        *_COMMENT_RELEASE_IDS, "hi", _STEAM_ID
+                    ),
+                    {"ok": False, "error": "invalidResponse", "status": 0},
+                )
+
+                request.assert_called_once_with(
+                    _PROFILE_URL, method="GET", body=None, bearer_token=self.token
+                )
+
+    async def test_post_comment_stops_when_profile_lookup_rejects_token(self) -> None:
+        """A profile 401 clears the rejected session without attempting the POST."""
+        with patch.object(
+            activity_api, "request_json_status", return_value=self._response(401, None)
+        ) as request:
+            result = await self.plugin.post_comment(
+                *_COMMENT_RELEASE_IDS, "hi", _STEAM_ID
+            )
+
+        self.assertEqual(result, {"ok": False, "error": "notSignedIn", "status": 0})
+
+        request.assert_called_once_with(
+            _PROFILE_URL, method="GET", body=None, bearer_token=self.token
+        )
+
+        self.assertIsNone(self.authorization.access_token())
+
+    async def test_post_comment_rejects_a_different_linked_account(self) -> None:
+        """A valid profile linked to another Steam account cannot post."""
+        with patch.object(
+            activity_api,
+            "request_json_status",
+            return_value=self._response(
+                200,
+                {"nickname": "Player", "avatarUrl": None, "steamId": _OTHER_STEAM_ID},
+            ),
+        ) as request:
+            result = await self.plugin.post_comment(
+                *_COMMENT_RELEASE_IDS, "hi", _STEAM_ID
+            )
+
+        self.assertEqual(result, {"ok": False, "error": "accountMismatch", "status": 0})
+
+        request.assert_called_once_with(
+            _PROFILE_URL, method="GET", body=None, bearer_token=self.token
+        )
+
+    async def test_post_comment_stops_when_session_changes_during_lookup(self) -> None:
+        """Do not dispatch if the verified session is no longer usable."""
+        settings = self.plugin.backend.settings
+        request_started = threading.Event()
+        release_request = threading.Event()
+
+        def matching_profile(_: str, **__: object) -> HttpJsonResponse:
+            request_started.set()
+
+            if not release_request.wait(timeout=5):
+                raise TimeoutError("Profile request was not released")
+
+            return self._response(
+                200, {"nickname": "Player", "avatarUrl": None, "steamId": _STEAM_ID}
+            )
+
+        for change, expected_error in (
+            ("replaced", "sessionChanged"),
+            ("signed out", "notSignedIn"),
+            ("expired", "notSignedIn"),
+        ):
+            with self.subTest(change=change):
+                request_started.clear()
+                release_request.clear()
+
+                settings.update(
+                    {
+                        token_store.ACCESS_TOKEN_SETTING: self.token,
+                        token_store.ACCESS_TOKEN_EXPIRES_AT_SETTING: _FUTURE_EXPIRY,
+                    }
+                )
+
+                with patch.object(
+                    activity_api, "request_json_status", side_effect=matching_profile
+                ) as request:
+                    posting = asyncio.create_task(
+                        self.plugin.post_comment(*_COMMENT_RELEASE_IDS, "hi", _STEAM_ID)
+                    )
+
+                    try:
+                        self.assertTrue(
+                            await asyncio.to_thread(request_started.wait, 5)
+                        )
+
+                        if change == "replaced":
+                            settings.update(
+                                {token_store.ACCESS_TOKEN_SETTING: "replacement-token"}
+                            )
+                        elif change == "signed out":
+                            await self.plugin.sign_out_activity()
+                        else:
+                            settings.update(
+                                {
+                                    token_store.ACCESS_TOKEN_EXPIRES_AT_SETTING: (
+                                        "2000-01-01T00:00:00+00:00"
+                                    ),
+                                }
+                            )
+                    finally:
+                        release_request.set()
+
+                        result = await posting
+
+                self.assertEqual(
+                    result, {"ok": False, "error": expected_error, "status": 0}
+                )
+
+                request.assert_called_once_with(
+                    _PROFILE_URL, method="GET", body=None, bearer_token=self.token
+                )
+
+                if change == "replaced":
+                    self.assertEqual(
+                        self.authorization.access_token(), "replacement-token"
+                    )
+
+    async def test_post_comment_rejects_invalid_steam_id_without_http(self) -> None:
+        """Require a canonical unsigned Steam ID with a nonzero account ID."""
+        with patch.object(activity_api, "request_json_status") as request:
+            for steam_id in (
+                None,
+                "",
+                "not-a-steam-id",
+                f"0{_STEAM_ID}",
+                f"{_STEAM_ID} ",
+                "\uff11\uff12\uff13",
+                "18446744073709551616",
+                "18446744073709551617",
+                "76561197960265728",
+            ):
+                with self.subTest(steam_id=steam_id):
+                    self.assertEqual(
+                        await self.plugin.post_comment(
+                            *_COMMENT_RELEASE_IDS, "hi", steam_id
+                        ),
+                        {"ok": False, "error": "invalidRequest", "status": 0},
+                    )
+
+        request.assert_not_called()
+
+    async def test_post_comment_while_signed_out_skips_http(self) -> None:
+        """Without a session, neither account lookup nor posting is allowed."""
+        await self.plugin.sign_out_activity()
+
+        with patch.object(activity_api, "request_json_status") as request:
+            result = await self.plugin.post_comment(
+                *_COMMENT_RELEASE_IDS, "hi", _STEAM_ID
+            )
+
+        self.assertEqual(result, {"ok": False, "error": "notSignedIn", "status": 0})
+
+        request.assert_not_called()
 
     async def test_comment_mutations_reject_invalid_route_ids_without_http(
         self,
@@ -193,7 +385,10 @@ class ActivityProxyTests(BackendTestCase, unittest.IsolatedAsyncioTestCase):
 
                     with self.subTest(index=index, value=invalid_id):
                         self.assertEqual(
-                            await self.proxy.post_comment(*identifiers, "hi"), failure
+                            await self.plugin.post_comment(
+                                *identifiers, "hi", _STEAM_ID
+                            ),
+                            failure,
                         )
 
                         self.assertEqual(

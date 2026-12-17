@@ -85,7 +85,12 @@ def build_backend(
             authorization,
             logger,
         ),
-        activity=ActivityProxy(ActivityApiEndpoint(transport), authorization, logger),
+        activity=ActivityProxy(
+            ActivityApiEndpoint(transport),
+            authorization,
+            logger,
+            authorization.get_user,
+        ),
         playtime=PlaytimeService(
             ActivityApiEndpoint(transport),
             authorization,

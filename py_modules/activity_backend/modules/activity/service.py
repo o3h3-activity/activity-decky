@@ -2,15 +2,16 @@
 
 from typing import TYPE_CHECKING
 
-from activity_backend.identifiers import is_uuid
+from activity_backend.identifiers import is_steam_id64, is_uuid
 
 from .results import EndpointSuccess, api_failure, api_success
 from .validation import valid_activity_query, valid_comment_payload
 
 if TYPE_CHECKING:
     import logging
+    from collections.abc import Awaitable, Callable
 
-    from activity_backend.modules.authorization.api import Session
+    from activity_backend.modules.authorization.api import ActivityUser, Session
 
     from .ports import ActivityEndpoint
     from .results import ApiResult, EndpointResult
@@ -20,11 +21,16 @@ class ActivityProxy:
     """Typed frontend RPC boundary for Activity feed and comments routes."""
 
     def __init__(
-        self, endpoint: ActivityEndpoint, session: Session, logger: logging.Logger
+        self,
+        endpoint: ActivityEndpoint,
+        session: Session,
+        logger: logging.Logger,
+        current_user: Callable[[], Awaitable[ActivityUser | None]],
     ) -> None:
         self._endpoint: ActivityEndpoint = endpoint
         self._session: Session = session
         self._logger: logging.Logger = logger
+        self._current_user: Callable[[], Awaitable[ActivityUser | None]] = current_user
 
     async def get_activity(
         self, game_id: object, release_id: object, release_revision_id: object
@@ -112,11 +118,12 @@ class ActivityProxy:
         release_id: object,
         release_revision_id: object,
         body: object,
+        steam_id: object,
     ) -> ApiResult:
-        """Create an authenticated comment for one release revision."""
+        """Create a comment only for the Steam account linked to this session."""
         payload = valid_comment_payload(game_id, release_id, release_revision_id, body)
 
-        if payload is None:
+        if payload is None or not is_steam_id64(steam_id):
             self._logger.error("Invalid comment payload")
 
             return api_failure("invalidRequest")
@@ -125,6 +132,32 @@ class ActivityProxy:
 
         if token is None:
             return api_failure("notSignedIn")
+
+        user = await self._current_user()
+        current_token = self._session.access_token()
+
+        if current_token != token:
+            self._logger.info("Activity API post comment abandoned: session changed")
+
+            return api_failure(
+                "notSignedIn" if current_token is None else "sessionChanged"
+            )
+
+        linked_steam_id = user.get("steamId") if user is not None else None
+
+        if not is_steam_id64(linked_steam_id):
+            self._logger.error(
+                "Could not verify Activity Steam account for comment posting"
+            )
+
+            return api_failure("invalidResponse")
+
+        if linked_steam_id != steam_id:
+            self._logger.info(
+                "Activity API post comment skipped: Steam account mismatch"
+            )
+
+            return api_failure("accountMismatch")
 
         return await self._result(
             "post comment", await self._endpoint.post_comment(payload, token), token

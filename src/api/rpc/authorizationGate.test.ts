@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthorizationGate } from "./authorizationGate";
 import { RPC_TIMEOUT_MS } from "./transport";
 
+const STEAM_ID = "76561198000000000";
 const UNAUTHORIZED_STATUS = 401;
 
 const boundary = vi.hoisted(() => ({
@@ -128,7 +129,7 @@ describe("Activity account request guard", () => {
 			const { account, activity, catalog } = await loadApi();
 			const results = await Promise.all([
 				activity.getActivity("game", "release", "revision"),
-				activity.postComment("game", "release", "revision", "hello"),
+				activity.postComment("game", "release", "revision", "hello", STEAM_ID),
 				activity.deleteComment("game", "release", "revision", "comment"),
 				account.getActivityUser(),
 				catalog.recognizeGames([]),
@@ -201,12 +202,44 @@ describe("Activity account request guard", () => {
 		expect(boundary.prompt).not.toHaveBeenCalled();
 	});
 
+	it("does not ask for sign-in when the Activity session is replaced during a post", async () => {
+		state = authorization("signedIn");
+		const { activity } = await loadApi();
+		const failure = { error: "sessionChanged", ok: false, status: 0 };
+
+		boundary.request.mockImplementation(async (name) => {
+			if (name === "get_device_authorization") {
+				return state;
+			}
+
+			return failure;
+		});
+
+		expect(
+			await activity.postComment(
+				"game",
+				"release",
+				"revision",
+				"hello",
+				STEAM_ID,
+			),
+		).toEqual(failure);
+
+		expect(boundary.prompt).not.toHaveBeenCalled();
+	});
+
 	it("rechecks authorization per request, so a sign-out blocks the next call", async () => {
 		state = authorization("signedIn");
 		const { activity } = await loadApi();
 
 		expect(
-			await activity.postComment("game", "release", "revision", "hello"),
+			await activity.postComment(
+				"game",
+				"release",
+				"revision",
+				"hello",
+				STEAM_ID,
+			),
 		).toEqual({
 			data: { id: "comment" },
 			ok: true,
@@ -217,6 +250,7 @@ describe("Activity account request guard", () => {
 			"release",
 			"revision",
 			"hello",
+			STEAM_ID,
 		]);
 
 		state = authorization("signedOut");
@@ -263,7 +297,13 @@ describe("Activity account request guard", () => {
 		});
 
 		expect(
-			await activity.postComment("game", "release", "revision", "hello"),
+			await activity.postComment(
+				"game",
+				"release",
+				"revision",
+				"hello",
+				STEAM_ID,
+			),
 		).toEqual({
 			error: "unreachable",
 			ok: false,
@@ -422,6 +462,7 @@ describe("Activity account request guard", () => {
 				"release",
 				"revision",
 				"hello",
+				STEAM_ID,
 			);
 		})();
 
