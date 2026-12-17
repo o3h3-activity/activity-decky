@@ -2,6 +2,7 @@
 
 import json
 import ssl
+from http.client import HTTPException
 from ipaddress import IPv6Address
 from typing import TYPE_CHECKING, cast, final
 from urllib.error import HTTPError
@@ -226,7 +227,7 @@ def _error_response(
 
     try:
         raw = error.read()
-    except OSError:
+    except OSError, HTTPException:
         raw = b""
 
     if not protected:
@@ -297,7 +298,7 @@ def request_json_status(
     except HTTPError as error:
         with error:
             return _error_response(error, operation, protected=protected)
-    except OSError as error:
+    except (OSError, HTTPException) as error:
         if protected:
             decky.logger.error(_PROTECTED_TRANSPORT_FAILURE, operation)
         else:

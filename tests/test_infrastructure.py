@@ -5,6 +5,7 @@ import stat
 import unittest
 from contextlib import contextmanager
 from email.message import Message
+from http.client import BadStatusLine, HTTPException, IncompleteRead
 from io import BytesIO
 from typing import TYPE_CHECKING
 from unittest.mock import patch
@@ -45,7 +46,7 @@ type _Reply = tuple[int, bytes, dict[str, str]]
 
 
 @contextmanager
-def _stub_http(*replies: _Reply | OSError) -> Iterator[list[Request]]:
+def _stub_http(*replies: _Reply | OSError | HTTPException) -> Iterator[list[Request]]:
     """Keep urllib's real request and redirect logic; replace socket dispatch."""
     sent: list[Request] = []
     fixtures = iter(replies)
@@ -55,7 +56,7 @@ def _stub_http(*replies: _Reply | OSError) -> Iterator[list[Request]]:
 
         reply = next(fixtures)
 
-        if isinstance(reply, OSError):
+        if isinstance(reply, (OSError, HTTPException)):
             raise reply
 
         status, body, fields = reply
@@ -266,21 +267,29 @@ class HttpClientTests(unittest.TestCase):
                 )
 
     def test_bearer_transport_failure_does_not_log_exception_details(self) -> None:
-        """Keep a transport exception's URL and credentials out of logs."""
+        """Keep transport and protocol exception details out of formatted logs."""
         url = f"{_PROFILE_URL}?y=private-query#private-fragment"
+        detail = f"Failure involving {_BEARER} and {url}"
 
-        with (
-            _stub_http(OSError(f"Failed to send {_BEARER} to {url}")),
-            self.assertLogs(decky.logger, level="ERROR") as logs,
-        ):
-            self.assertIsNone(
-                http_client.request_json_status(url, bearer_token=_BEARER)
+        for error in (OSError(detail), BadStatusLine(detail)):
+            with (
+                self.subTest(error_type=type(error).__name__),
+                _stub_http(error),
+                self.assertLogs(decky.logger, level="DEBUG") as logs,
+            ):
+                self.assertIsNone(
+                    http_client.request_json_status(url, bearer_token=_BEARER)
+                )
+
+            self.assertEqual(
+                [record.getMessage() for record in logs.records],
+                ["GET example.test/api/v1/me failed (HTTP -; request id -)"],
             )
 
-        self.assertEqual(
-            [record.getMessage() for record in logs.records],
-            ["GET example.test/api/v1/me failed (HTTP -; request id -)"],
-        )
+            logged = "\n".join(logs.output)
+
+            for secret in (_BEARER, "private-query", "private-fragment"):
+                self.assertNotIn(secret, logged)
 
     def test_bearer_redirects_follow_the_same_https_origin(self) -> None:
         """Preserve the bearer header on redirects within an equivalent origin."""
@@ -380,6 +389,28 @@ class HttpClientTests(unittest.TestCase):
             result = http_client.request_json_status(_PROFILE_URL, bearer_token=_BEARER)
 
         self.assertEqual(result, HttpJsonResponse(429, {"error": "rate_limited"}, 20))
+
+    def test_incomplete_http_error_body_preserves_retry_metadata(self) -> None:
+        """Keep the rate-limit response even if the error body is cut short."""
+        headers = Message()
+        headers["Retry-After"] = "20"
+        headers["x-request-id"] = "req-123"
+        error = HTTPError(_PROFILE_URL, 429, _RESPONSE_REASON, headers, BytesIO())
+
+        with (
+            patch.object(error, "read", side_effect=IncompleteRead(b"partial", 10)),
+            _stub_http(error),
+            self.assertLogs(decky.logger, level="DEBUG") as logs,
+        ):
+            result = http_client.request_json_status(_PROFILE_URL, bearer_token=_BEARER)
+
+        self.assertEqual(result, HttpJsonResponse(429, None, 20))
+
+        [line] = logs.output
+
+        self.assertIn("HTTP 429 (request id req-123)", line)
+        self.assertNotIn(_RESPONSE_REASON, line)
+        self.assertNotIn("IncompleteRead", line)
 
     def test_public_game_lookup_can_follow_a_cross_origin_redirect(self) -> None:
         """Keep urllib's redirect behavior for public requests."""
@@ -523,7 +554,7 @@ class CredentialHttpTests(unittest.IsolatedAsyncioTestCase):
                         (entry.levelname, entry.getMessage()) for entry in logs.records
                     ]
 
-                    logged = "\n".join(line for _, line in records)
+                    logged = "\n".join(logs.output)
 
                     for secret in (
                         "malformed-body-sentinel",
