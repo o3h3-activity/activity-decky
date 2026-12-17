@@ -58,11 +58,28 @@ def is_platform(value: object) -> TypeGuard[Platform]:
     return isinstance(value, str) and value in _SUPPORTED_PLATFORMS
 
 
+def is_steam_id64(value: object) -> TypeGuard[str]:
+    """Return whether a value is a canonical Steam ID with a nonzero account ID."""
+    if not (
+        isinstance(value, str)
+        and 1 <= len(value) <= 20
+        and value[0] != "0"
+        and value.isascii()
+        and value.isdecimal()
+    ):
+        return False
+
+    steam_id = int(value)
+
+    return steam_id <= 0xFFFFFFFFFFFFFFFF and (steam_id & 0xFFFFFFFF) != 0
+
+
 __all__ = [
     "CARTRIDGE_PLATFORMS",
     "Platform",
     "catalog_platform_slug",
     "is_md5",
     "is_platform",
+    "is_steam_id64",
     "is_uuid",
 ]
