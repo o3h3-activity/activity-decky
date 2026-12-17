@@ -306,6 +306,22 @@ class HttpClientTests(unittest.TestCase):
             for secret in (_BEARER, "private-query", "private-fragment"):
                 self.assertNotIn(secret, logged)
 
+    def test_protected_logs_omit_invalid_request_ids(self) -> None:
+        """Keep request IDs bounded and single-line on both diagnostic paths."""
+        for status in (200, 403):
+            for request_id in ("", "req-123\r\n continued", "a" * 1024):
+                with (
+                    self.subTest(status=status, request_id_length=len(request_id)),
+                    _stub_http((status, b"invalid JSON", {"x-request-id": request_id})),
+                    self.assertLogs(decky.logger, level="DEBUG") as logs,
+                ):
+                    http_client.request_json_status(_PROFILE_URL, bearer_token=_BEARER)
+
+                [line] = logs.output
+
+                self.assertIn("request id -)", line)
+                self.assertEqual(line.splitlines(), [line])
+
     def test_bearer_redirects_follow_the_same_https_origin(self) -> None:
         """Preserve the bearer header on redirects within an equivalent origin."""
         for target, destination in (

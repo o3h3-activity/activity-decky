@@ -30,6 +30,7 @@ MAX_RETRY_AFTER_SECONDS = 24 * 60 * 60
 MAX_LOGGED_BODY_CHARACTERS = 1000
 USER_AGENT = f"ActivityDecky/{decky.DECKY_PLUGIN_VERSION} (Linux)"
 SYSTEM_CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
+_MAX_REQUEST_ID_LENGTH = 128
 # RFC 6750 b64token grammar.
 _BEARER_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]+=*")
 _PROTECTED_TRANSPORT_FAILURE = "%s failed (HTTP -; request id -)"
@@ -166,10 +167,18 @@ def _decode_json(raw: bytes) -> object:
 
 
 def _request_id(headers: Message | None) -> str:
-    """Return the server's request id for correlating its logs, or a placeholder."""
+    """Return a bounded, printable request id or a placeholder."""
     value = headers.get("x-request-id") if headers is not None else None
 
-    return value if isinstance(value, str) else "-"
+    if (
+        isinstance(value, str)
+        and 0 < len(value) <= _MAX_REQUEST_ID_LENGTH
+        and value.isascii()
+        and value.isprintable()
+    ):
+        return value
+
+    return "-"
 
 
 def _body_excerpt(raw: bytes) -> str:
