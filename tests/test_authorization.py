@@ -240,7 +240,7 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
     async def test_pending_state_publishes_code_expiry_and_access_tokens_url(
         self,
     ) -> None:
-        """Publish the wall-clock code expiry and Activity access-tokens URL."""
+        """Publish the pending device grant to the UI without logging its code."""
 
         approved = {
             "status": "approved",
@@ -250,14 +250,17 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             "retroAchievementsCredentialSync": False,
         }
 
-        with patch.object(
-            activity_api,
-            "request_json_status",
-            side_effect=[
-                self._response(201, self.start_body),
-                self._response(200, {"status": "pending"}),
-                self._response(200, approved),
-            ],
+        with (
+            patch.object(
+                activity_api,
+                "request_json_status",
+                side_effect=[
+                    self._response(201, self.start_body),
+                    self._response(200, {"status": "pending"}),
+                    self._response(200, approved),
+                ],
+            ),
+            self.assertLogs(decky.logger, level="INFO") as logs,
         ):
             await self._start_and_wait()
 
@@ -266,6 +269,9 @@ class DeviceAuthorizationTests(BackendTestCase, unittest.IsolatedAsyncioTestCase
             for call in decky.emit.call_args_list
             if call.args[1]["status"] == "pending"
         )
+
+        self.assertEqual(pending["userCode"], "BCDF-GHJK")
+        self.assertNotIn("BCDF-GHJK", "\n".join(logs.output))
 
         self.assertEqual(pending["codeExpiresAt"], 1_600_000)
 

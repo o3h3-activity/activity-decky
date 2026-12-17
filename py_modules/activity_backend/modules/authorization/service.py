@@ -360,9 +360,7 @@ class DeviceAuthorizationClient:
             if started is None:
                 return
 
-            self._logger.info(
-                "Device authorization started; userCode=%s", started.user_code
-            )
+            self._logger.info("Device authorization started")
 
             if not await self._poll(started):
                 return
