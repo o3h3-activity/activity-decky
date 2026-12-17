@@ -51,6 +51,8 @@ const mocks = vi.hoisted(() => {
 		callbacks,
 		callOriginal: Symbol("callOriginal"),
 		deleteComment: vi.fn<typeof deleteComment>(),
+		getCurrentUserSteamId:
+			vi.fn<(typeof AppActivityStore)["getCurrentUserSteamId"]>(),
 		getPlayerService: vi.fn<() => unknown>(() => ({
 			DeletePostedStatus: vi.fn<() => unknown>(),
 			GetPostedStatus: vi.fn<() => unknown>(),
@@ -115,7 +117,7 @@ vi.mock(
 	() =>
 		({
 			AppActivityStore: {
-				getCurrentUserSteamId: vi.fn<() => string | undefined>(),
+				getCurrentUserSteamId: mocks.getCurrentUserSteamId,
 			},
 		}) as unknown as AppActivityStoreModule,
 );

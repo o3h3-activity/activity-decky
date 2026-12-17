@@ -1,5 +1,4 @@
 import { definePlugin } from "@decky/api";
-import { staticClasses } from "@decky/ui";
 import { ActivitySettings } from "@pages/quick-access-menu";
 import { createNanoEvents } from "nanoevents";
 import { MdGamepad } from "react-icons/md";
