@@ -41,7 +41,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v10.4.2
         with:
-          version: "0.13.13"
+          version: "0.14.0"
           enable-cache: true
       - name: Lint Python
         run: uv run --locked ruff check .
@@ -63,7 +63,7 @@ jobs:
           persist-credentials: false
       - uses: pnpm/action-setup@v6.1.1
         with:
-          version: "12.26.0"
+          version: "12.30.1"
       - uses: actions/setup-node@v7.2.0
         with:
           node-version: "24"

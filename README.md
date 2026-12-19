@@ -63,9 +63,9 @@ The plugin settings show account status and game-detection availability. Enable 
 | Tool | Version / purpose |
 | --- | --- |
 | Node.js | 24, as used in CI |
-| pnpm | 12.21.0, as used in CI |
+| pnpm | 12.30.1, as used in CI |
 | Python | CPython 3.14, selected by `.python-version` for local checks and CI |
-| [uv](https://docs.astral.sh/uv/) | Python environment and dependency management; CI uses 0.13.13 |
+| [uv](https://docs.astral.sh/uv/) | Python environment and dependency management; CI uses 0.14.0 |
 | Git | Submodule checkout for `game-anatomy` |
 | [Decky CLI](https://github.com/SteamDeckHomebrew/cli) | Installable package builds; CI uses 0.0.8 |
 | Docker | Containerized native backend build |
