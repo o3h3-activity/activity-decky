@@ -65,6 +65,7 @@ type LoggerModule = { default: typeof logger };
 const ACTIVITY_STEAM_ID = "76561198000000000";
 const UNSUPPORTED_SHORTCUT_ID = 42;
 const SUPPORTED_SHORTCUT_ID = 84;
+const PROGRESS_FRESHNESS_MS = 60_000;
 const CURRENT_USER_ACHIEVEMENTS_KEY = [
 	"achievements",
 	SUPPORTED_SHORTCUT_ID,
@@ -565,6 +566,19 @@ function requestCurrentNativeProgress(): Promise<NativeUserResponse> {
 	);
 }
 
+async function refetchCurrentNativeProgress(): Promise<{
+	achievements: { unlocked: boolean }[];
+}> {
+	const response = await requestCurrentNativeProgress();
+
+	return {
+		achievements: response
+			.Body()
+			.achievements()
+			.map((achievement) => ({ unlocked: achievement.unlocked() })),
+	};
+}
+
 type ProgressRefreshFixture = {
 	appData: { details: { achievements?: unknown; unAppID: number } };
 	client: TestQueryClient;
@@ -586,6 +600,7 @@ async function createProgressRefreshFixture(): Promise<ProgressRefreshFixture> {
 	mocks.isSupported.mockImplementation(
 		(appId) => appId === SUPPORTED_SHORTCUT_ID,
 	);
+
 	mocks.progress
 		.mockResolvedValueOnce(LOCKED_RETRO_ACHIEVEMENTS_RESPONSE)
 		.mockReturnValueOnce(pending.promise);
@@ -619,27 +634,34 @@ describe("RetroAchievements progress through Steam", () => {
 		expect(invoke("GetAchievements", [SUPPORTED_SHORTCUT_ID])).toMatchObject(
 			locked,
 		);
+
 		expect(appData.details.achievements).toBeUndefined();
 
 		// Age the provider snapshot without running the queued summary write.
-		vi.setSystemTime(Date.now() + 60_000);
+		vi.setSystemTime(Date.now() + PROGRESS_FRESHNESS_MS);
 		expect(invoke("GetAchievements", [SUPPORTED_SHORTCUT_ID])).toMatchObject(
 			locked,
 		);
+
 		expect(invoke("GetAchievements", [SUPPORTED_SHORTCUT_ID])).toMatchObject(
 			locked,
 		);
+
 		await Promise.resolve();
 		expect(mocks.progress).toHaveBeenCalledTimes(2);
 
 		const legacy = invoke("GetMyAchievementsForApp", [SUPPORTED_SHORTCUT_ID]);
-		const native = requestCurrentNativeProgress();
+		const native = refetchCurrentNativeProgress();
 
 		pending.resolve(RETRO_ACHIEVEMENTS_RESPONSE);
 		await expect(legacy).resolves.toMatchObject({
 			data: { rgAchievements: [{ bAchieved: true, strID: "123" }] },
 		});
-		expect((await native).Body().achievements()[0].unlocked()).toBe(true);
+
+		await expect(native).resolves.toEqual({
+			achievements: [{ unlocked: true }],
+		});
+
 		expect(mocks.progress).toHaveBeenCalledTimes(2);
 
 		await vi.advanceTimersByTimeAsync(1);
@@ -660,7 +682,7 @@ describe("RetroAchievements progress through Steam", () => {
 			vecUnachieved: [{ strName: "Old account" }],
 		});
 
-		vi.setSystemTime(Date.now() + 60_000);
+		vi.setSystemTime(Date.now() + PROGRESS_FRESHNESS_MS);
 		invoke("GetAchievements", [SUPPORTED_SHORTCUT_ID]);
 		pending.resolve({
 			...LOCKED_RETRO_ACHIEVEMENTS_RESPONSE,
@@ -671,6 +693,7 @@ describe("RetroAchievements progress through Steam", () => {
 				},
 			},
 		});
+
 		await vi.advanceTimersByTimeAsync(1);
 
 		expect(appData.details.achievements).toMatchObject({
@@ -701,24 +724,11 @@ describe("RetroAchievements progress through Steam", () => {
 		client.setQueryData(key, locked);
 		client.setQueryData(otherUserKey, locked);
 		client.setQueryData(unsupportedKey, locked);
-		vi.setSystemTime(Date.now() + 60_000);
-
-		const refetch = async () => {
-			const response = await requestCurrentNativeProgress();
-
-			return {
-				achievements: response
-					.Body()
-					.achievements()
-					.map((achievement) => ({
-						unlocked: achievement.unlocked(),
-					})),
-			};
-		};
+		vi.setSystemTime(Date.now() + PROGRESS_FRESHNESS_MS);
 
 		client.observeQuery(otherUserKey, async () => unlocked);
 		client.observeQuery(unsupportedKey, async () => unlocked);
-		client.observeQuery(key, refetch);
+		client.observeQuery(key, refetchCurrentNativeProgress);
 
 		await Promise.resolve();
 		await Promise.resolve();
@@ -731,7 +741,7 @@ describe("RetroAchievements progress through Steam", () => {
 		expect(client.getQueryData(unsupportedKey)).toEqual(locked);
 
 		client.setQueryData(key, locked);
-		client.observeQuery(key, refetch);
+		client.observeQuery(key, refetchCurrentNativeProgress);
 		await vi.waitFor(() => expect(client.getQueryData(key)).toEqual(unlocked));
 		expect(mocks.progress).toHaveBeenCalledTimes(2);
 	});
@@ -744,6 +754,7 @@ describe("RetroAchievements progress through Steam", () => {
 		client.observeQuery(key, async () => ({
 			achievements: [{ unlocked: true }],
 		}));
+
 		mocks.authorizationChanged?.(SIGNED_OUT_STATE);
 
 		expect(client.getQueryData(key)).toBeUndefined();
@@ -765,7 +776,7 @@ describe("RetroAchievements progress through Steam", () => {
 				nTotal: 1,
 			});
 
-			vi.setSystemTime(Date.now() + 60_000);
+			vi.setSystemTime(Date.now() + PROGRESS_FRESHNESS_MS);
 			const request = requestCurrentNativeProgress();
 
 			await Promise.resolve();

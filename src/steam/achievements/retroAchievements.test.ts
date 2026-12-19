@@ -1,6 +1,6 @@
 import type { DeviceAuthorizationState } from "@api/account";
 import { Game } from "@steam/games/game";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
 	authorizationChanged: undefined as
@@ -89,62 +89,65 @@ beforeEach(() => {
 });
 
 describe("RetroAchievements progress freshness", () => {
-	it("shares a stale refresh without refreshing metadata-only reads", async () => {
+	const PROGRESS_FRESHNESS_MS = 60_000;
+	const REFRESH_FAILURE_DELAY_MS = 90_000;
+	const RETRY_BACKOFF_MS = 60_000;
+	let provider: RetroAchievements;
+
+	beforeEach(() => {
 		vi.useFakeTimers();
+		mocks.progress.mockResolvedValueOnce(lockedResponse);
+		provider = new RetroAchievements({
+			get: async (appId) => Game.launching(appId, "/roms/current.iso"),
+		});
+	});
+
+	afterEach(() => {
+		provider.unMount();
+		vi.useRealTimers();
+	});
+
+	it("shares a stale refresh without refreshing metadata-only reads", async () => {
 		const now = Date.now();
 		const refreshed = Promise.withResolvers<unknown>();
 
-		mocks.progress
-			.mockResolvedValueOnce(lockedResponse)
-			.mockReturnValueOnce(refreshed.promise);
+		mocks.progress.mockReturnValueOnce(refreshed.promise);
 
-		const provider = new RetroAchievements({
-			get: async (appId) => Game.launching(appId, "/roms/current.iso"),
-		});
+		const initial = await provider.getAchievements(SHORTCUT_WITH_PATH);
 
-		try {
-			const initial = await provider.getAchievements(SHORTCUT_WITH_PATH);
+		expect(initial?.details).toMatchObject({ nAchieved: 0, nTotal: 1 });
 
-			expect(initial?.details).toMatchObject({ nAchieved: 0, nTotal: 1 });
+		vi.setSystemTime(now + PROGRESS_FRESHNESS_MS - 1);
+		const fresh = await provider.getAchievements(SHORTCUT_WITH_PATH, VIEW_READ);
 
-			vi.setSystemTime(now + 59_999);
-			const fresh = await provider.getAchievements(
-				SHORTCUT_WITH_PATH,
-				VIEW_READ,
-			);
+		expect(fresh?.details.nAchieved).toBe(0);
+		expect(mocks.progress).toHaveBeenCalledOnce();
 
-			expect(fresh?.details.nAchieved).toBe(0);
-			expect(mocks.progress).toHaveBeenCalledTimes(1);
+		vi.setSystemTime(now + PROGRESS_FRESHNESS_MS);
+		const metadata = await provider.getAchievements(SHORTCUT_WITH_PATH);
 
-			vi.setSystemTime(now + 60_000);
-			const metadata = await provider.getAchievements(SHORTCUT_WITH_PATH);
+		expect(metadata?.details.nAchieved).toBe(0);
+		expect(mocks.progress).toHaveBeenCalledOnce();
 
-			expect(metadata?.details.nAchieved).toBe(0);
-			expect(mocks.progress).toHaveBeenCalledTimes(1);
+		const first = provider.getAchievements(SHORTCUT_WITH_PATH, VIEW_READ);
+		const second = provider.getAchievements(SHORTCUT_WITH_PATH, VIEW_READ);
 
-			const first = provider.getAchievements(SHORTCUT_WITH_PATH, VIEW_READ);
-			const second = provider.getAchievements(SHORTCUT_WITH_PATH, VIEW_READ);
+		await Promise.resolve();
+		expect(mocks.progress).toHaveBeenCalledTimes(2);
 
-			await Promise.resolve();
-			expect(mocks.progress).toHaveBeenCalledTimes(2);
+		// Freshness starts when the response arrives, not when the refresh starts.
+		vi.setSystemTime(now + PROGRESS_FRESHNESS_MS * 2);
+		refreshed.resolve(response);
+		await expect(first).resolves.toMatchObject({ details: { nAchieved: 1 } });
+		await expect(second).resolves.toMatchObject({ details: { nAchieved: 1 } });
 
-			// Freshness starts when the response arrives, not when the refresh starts.
-			vi.setSystemTime(now + 120_000);
-			refreshed.resolve(response);
-			expect((await first)?.details.nAchieved).toBe(1);
-			expect((await second)?.details.nAchieved).toBe(1);
+		const latest = await provider.getAchievements(
+			SHORTCUT_WITH_PATH,
+			VIEW_READ,
+		);
 
-			const latest = await provider.getAchievements(
-				SHORTCUT_WITH_PATH,
-				VIEW_READ,
-			);
-
-			expect(latest?.details.nAchieved).toBe(1);
-			expect(mocks.progress).toHaveBeenCalledTimes(2);
-		} finally {
-			provider.unMount();
-			vi.useRealTimers();
-		}
+		expect(latest?.details.nAchieved).toBe(1);
+		expect(mocks.progress).toHaveBeenCalledTimes(2);
 	});
 
 	it.each([
@@ -163,51 +166,42 @@ describe("RetroAchievements progress freshness", () => {
 	])(
 		"retains stale progress and backs off when a refresh $failure",
 		async ({ reload, retry, expected }) => {
-			vi.useFakeTimers();
-			const now = Date.now();
+			const failureAt = Date.now() + REFRESH_FAILURE_DELAY_MS;
+			const retryAt = failureAt + RETRY_BACKOFF_MS;
+			const requestsBeforeRetry = 2;
 
 			mocks.progress
-				.mockResolvedValueOnce(lockedResponse)
 				.mockImplementationOnce(reload)
 				.mockResolvedValueOnce(retry);
 
-			const provider = new RetroAchievements({
-				get: async (appId) => Game.launching(appId, "/roms/current.iso"),
-			});
+			await provider.getAchievements(SHORTCUT_WITH_PATH);
+			vi.setSystemTime(failureAt);
 
-			try {
-				await provider.getAchievements(SHORTCUT_WITH_PATH);
-				vi.setSystemTime(now + 90_000);
+			const failed = await provider.getAchievements(
+				SHORTCUT_WITH_PATH,
+				VIEW_READ,
+			);
 
-				const failed = await provider.getAchievements(
-					SHORTCUT_WITH_PATH,
-					VIEW_READ,
-				);
+			expect(failed?.details).toMatchObject({ nAchieved: 0, nTotal: 1 });
+			expect(mocks.progress).toHaveBeenCalledTimes(requestsBeforeRetry);
 
-				expect(failed?.details).toMatchObject({ nAchieved: 0, nTotal: 1 });
-				expect(mocks.progress).toHaveBeenCalledTimes(2);
+			vi.setSystemTime(retryAt - 1);
+			const backedOff = await provider.getAchievements(
+				SHORTCUT_WITH_PATH,
+				VIEW_READ,
+			);
 
-				vi.setSystemTime(now + 149_999);
-				const backedOff = await provider.getAchievements(
-					SHORTCUT_WITH_PATH,
-					VIEW_READ,
-				);
+			expect(backedOff?.details).toMatchObject({ nAchieved: 0, nTotal: 1 });
+			expect(mocks.progress).toHaveBeenCalledTimes(requestsBeforeRetry);
 
-				expect(backedOff?.details).toMatchObject({ nAchieved: 0, nTotal: 1 });
-				expect(mocks.progress).toHaveBeenCalledTimes(2);
+			vi.setSystemTime(retryAt);
+			const recovered = await provider.getAchievements(
+				SHORTCUT_WITH_PATH,
+				VIEW_READ,
+			);
 
-				vi.setSystemTime(now + 150_000);
-				const recovered = await provider.getAchievements(
-					SHORTCUT_WITH_PATH,
-					VIEW_READ,
-				);
-
-				expect(recovered?.details).toMatchObject(expected);
-				expect(mocks.progress).toHaveBeenCalledTimes(3);
-			} finally {
-				provider.unMount();
-				vi.useRealTimers();
-			}
+			expect(recovered?.details).toMatchObject(expected);
+			expect(mocks.progress).toHaveBeenCalledTimes(requestsBeforeRetry + 1);
 		},
 	);
 });
